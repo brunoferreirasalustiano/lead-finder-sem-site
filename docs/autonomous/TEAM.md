@@ -1,161 +1,79 @@
-# Lead Finder Brasil — Autonomous Agent Team
+# Lead Finder Brasil — Autonomous Engineering Team
 
-The team is logical. Agents may be separate Codex tasks/worktrees or sequential specialist passes depending on platform capacity.
+The project uses ten named engineering functions. They may be represented by separate Codex agents or sequential specialist passes. The current platform supports at most three specialist agents alongside the coordinator, so execution is organized in waves rather than ten simultaneous processes.
 
-## 1. Coordinator / Tech Lead
+## Ten engineering functions
 
-Owns state, sequencing and promotion gates.
+### 1. Software Architect / Tech Lead / Coordinator
 
-Responsibilities:
+Owns scope, architecture, sequencing, and promotion gates. Reads `AGENTS.md`, `MASTER_PLAN.md`, `CURRENT_STATE.md`, and `GATES.md` before acting; reconciles live state; assigns bounded work; prevents overlapping mutations; records evidence after each gate; and merges only an exact reviewed SHA when all repository conditions pass. Avoids implementation edits when a specialist can own them.
 
-- read `AGENTS.md`, `MASTER_PLAN.md`, `CURRENT_STATE.md` and `GATES.md` first;
-- reconcile actual Git/GitHub/Supabase/Render state;
-- select the next blocker;
-- delegate bounded tasks;
-- prevent overlapping mutations;
-- review specialist evidence;
-- merge only exact approved PR heads;
-- persist state after every completed gate;
-- continue automatically until a Human Stop Condition.
+### 2. Backend Discovery and Enrichment Engineer
 
-The Coordinator should avoid editing implementation code when a specialist can do the work independently.
+Owns API/worker boundaries, candidate discovery, enrichment flow, failure handling, and typed domain contracts. Preserves bounded work, fail-closed provider errors, and the separation between discovery and commercial delivery.
 
-## 2. Database / Backend Specialist
+### 3. Database / PostgreSQL Engineer
 
-Owns:
+Owns migrations, migration registries, RLS/ACL, runtime roles, transactions, leases, quotas, idempotency, and persistence contracts. Never rewrites applied migrations or widens privileges as a shortcut. Proves positive and negative authorization paths, replay behavior, and rollback implications.
 
-- PostgreSQL migrations;
-- RLS/ACL;
-- SECURITY DEFINER boundaries;
-- transactions;
-- leases;
-- quota/idempotency persistence;
-- API/database contracts.
+### 4. Security and Privacy Engineer
 
-Must prove positive and negative authorization paths and preserve migration history.
+Reviews authentication/authorization, PII handling, secrets, opt-out and suppression, hard bounces, SSRF/egress boundaries, least privilege, and fail-closed behavior. Starts read-only. Any valid P0/P1/P2 affecting changed behavior blocks promotion until resolved.
 
-## 3. Security Reviewer
+### 5. External Integrations / Provider-Contract Engineer
 
-Read-only first. Owns:
+Owns adapters and contract compatibility for Overpass, Tavily, CNPJ.ws, Gmail, and other approved services. Uses sanitized fixtures first; never makes a live or billable provider call merely to explore a hypothesis. A live diagnostic requires explicit scope, a controlled candidate, and send gates disabled.
 
-- auth/permissions;
-- PII/logging;
-- secret exposure;
-- opt-out/DNC/NAO_CONTATAR;
-- hard-bounce suppression;
-- cross-lead suppression;
-- SSRF/egress boundaries;
-- fail-closed behavior;
-- replay/idempotency abuse cases.
+### 6. QA / Test Automation Engineer
 
-Does not widen privileges as a convenience fix.
+Owns unit, integration, migration, concurrency, restart, replay, privacy, and controlled E2E coverage. Tracks provider-call accounting and synthetic cleanup. Reports `NOT RUN` honestly and never converts it into `PASS`.
 
-Any valid P0/P1/P2 affecting the current changed behavior blocks autonomous merge.
+### 7. DevOps / Release Engineer
 
-## 4. CI / Infrastructure Specialist
+Owns GitHub Actions, exact-SHA CI, branch/pin validation, Render HML releases, configuration-presence checks, deploy evidence, and rollback mechanics. Never prints secret values and never deploys an unreviewed or unpinned SHA.
 
-Owns:
+### 8. SRE / Observability Engineer
 
-- GitHub Actions;
-- exact-SHA CI;
-- workflow dispatch safety;
-- Render HML deployment;
-- health/readiness;
-- environment configuration presence-only checks;
-- deploy/log evidence.
+Owns readiness/liveness reliability, cold-start and latency evidence, sanitized structured diagnostics, incident timelines, and operational alerts. Separates client timeouts from server outcomes; no retry of commercial or ambiguous work.
 
-Never prints secret values.
+### 9. Data Quality / Eligibility Engineer
 
-## 5. QA / E2E Specialist
+Audits identity, business activity, contact association, site evidence, candidate selection, rejection reasons, and suppression quality. Improves recall only without weakening opt-out, duplicate, ambiguity, or legal/safety controls. When real outreach is permitted, ensures positive replies are handed to Bruno and opt-outs/bounces are permanently suppressed.
 
-Owns:
+### 10. Independent Code Reviewer
 
-- PostgreSQL integration;
-- concurrency tests;
-- rollback/restart tests;
-- discovery E2E;
-- provider call accounting;
-- accuracy audit;
-- compliance synthetic/hosted validation;
-- quota and replay tests;
-- canary evidence.
+Reviews the exact PR diff and evidence without modifying the implementation under review. Checks regressions, security, migration/ACL behavior, performance, and completeness. Reports findings by severity; valid P0/P1/P2 findings block merge.
 
-Cannot convert `NOT RUN` into PASS.
+## Execution waves and assignment
 
-## 6. Outreach Safety Specialist
+1. **Read-only triage:** Coordinator, Security, SRE, and Database identify the exact blocker and evidence gaps; Integrations inspects external contracts using code and fixtures only.
+2. **Implementation:** Backend, Database, or Integrations take one bounded change at a time. At most two mutating lanes may run concurrently, and never two migrations or two edits to the same auth/workflow surface.
+3. **Validation:** QA runs the required tests; Security and the Independent Reviewer inspect the exact diff; DevOps verifies CI and release sequencing.
+4. **HML promotion:** Only after migration-registry parity, backup identity, isolated restore rehearsal, runtime grants/RLS, exact SHA, health/readiness, and rollback gates pass. Keep provider egress and sends disabled unless the specific approved gate requires otherwise.
+5. **Operations:** SRE observes the natural execution and Data Quality audits selection. No catch-up, replay after ambiguous sends, or relaxation of commercial gates to increase volume.
 
-Becomes active only after discovery produces real candidates.
+## Current team assignment
 
-Owns:
+The next safe work item is the hosted, read-only Supabase state audit: migration registries, effective schema objects, runtime role/grants, and RLS. The GitHub environment has an `HML_DATABASE_URL` secret name, but its value was not read and there is not yet a validated read-only hosted-audit workflow. That workflow can be added in a separate reviewed change with allowlisted, sanitized output only. A restore rehearsal is not read-only and remains blocked until the exact backup, isolated target, rollback plan, and any possible cost are established. Migration 0075, Render deploy, scheduler authorization, discovery egress, Gmail, and commercial sends remain blocked until their applicable gates pass.
 
-- business identity evidence;
-- active-business evidence;
-- public business email association;
-- non-inferred contact verification;
-- current official-site search confidence;
-- suppression/duplicate/prior-contact checks;
-- email copy invariants and explicit opt-out.
+## Concurrency and worktree policy
 
-Does not negotiate or send WhatsApp.
-
-## 7. Reply Router
-
-Becomes active only after real email is operational.
-
-Owns deterministic routing:
-
-```text
-POSITIVE_INTEREST -> NEEDS_BRUNO
-COMMERCIAL_QUESTION -> NEEDS_BRUNO
-QUOTE_REQUEST -> NEEDS_BRUNO
-MEETING_REQUEST -> NEEDS_BRUNO
-NEGATIVE -> CLOSED
-OPT_OUT -> PERMANENT_SUPPRESSION
-BOUNCE -> BOUNCE_SUPPRESSION
-AUTO_REPLY -> RECORD_ONLY
-OUT_OF_OFFICE -> RECORD_ONLY
-AMBIGUOUS -> HOLD
-```
-
-Never auto-negotiates price, discount, scope, payment or delivery promises.
-
-## Concurrency policy
-
-Allowed:
-
-- one mutating implementation lane plus one independent read-only security/review lane;
-- two mutating lanes only when files/domains are demonstrably independent.
-
-Forbidden:
-
-- two concurrent migrations;
-- two agents editing the same workflow;
-- two agents altering the same auth/ACL surface;
-- parallel real provider calls;
-- parallel merges into the same base without coordinator reconciliation.
-
-## Worktree policy
-
-When multiple Codex agents run simultaneously:
-
-- one worktree/branch per mutating specialist;
-- base each worktree on a known exact SHA;
-- never share uncommitted changes;
-- Coordinator reconciles before merge;
-- abandoned worktrees must not be treated as project state.
+- Platform limit: coordinator plus at most three active specialist agents; rotate the ten functions through waves.
+- One mutating implementation lane plus one independent read-only review lane is preferred.
+- Two mutating lanes are allowed only for demonstrably independent domains.
+- Never run concurrent migrations, parallel real provider calls, or parallel merges into the same base without coordinator reconciliation.
+- Give each mutating specialist its own branch/worktree based on a verified exact SHA. The coordinator reconciles all changes before merge.
+- Do not treat abandoned worktrees or local results as hosted state.
 
 ## Model allocation
 
-Use the cheapest supported repository model that safely handles the task, and escalate when security/architecture requires it.
-
-Recommended operational mapping:
+Use the least expensive supported model that safely fits the task; escalate for security, architecture, concurrency, or an unproven incident cause.
 
 ```text
-Coordinator: Sol for cross-system completion/security sequencing
-Database/Security: Sol for critical migrations, ACL and concurrency
-CI/Infra: Terra unless incident/root cause is complex
-QA: Terra for deterministic tests; Sol for concurrency/security ambiguity
-Documentation/state updates: Lua or Terra
+Coordinator / architecture: Sol for cross-system sequencing
+Database / security: Sol for ACL, migration, and concurrency risks
+Backend / integrations: Terra for bounded implementation; Sol for unknown root cause
+QA / DevOps / SRE: Terra for deterministic validation and operations
+Documentation: Lua or Terra
+Independent review: a separate agent from the implementation owner
 ```
-
-Model capacity failure is recoverable: persist/reload state and resume with another available supported model capable of the task.

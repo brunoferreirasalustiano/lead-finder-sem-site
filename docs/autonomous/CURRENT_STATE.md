@@ -1,6 +1,6 @@
 # Lead Finder Brasil — Current Autonomous State
 
-Last reconciled: 2026-12-05T22:31Z.
+Last reconciled: 2026-12-05T22:38Z.
 
 ## Current reconciliation — 2026-12-05
 
@@ -33,12 +33,13 @@ PR_370_POSTMERGE_CI_RUN=47576214442
 PR_370_POSTMERGE_CI=PASS
 PR_370_INDEPENDENT_REVIEW=PASS_NO_VALID_P0_P1_P2
 PR_371=OPEN_DRAFT
-PR_371_REMOTE_HEAD=17116f7c51fbf49c0be74a36f5b17c1f8328d976
-PR_371_EXACT_HEAD_CI_RUN=47554271404 (PASS on pre-sync SHA)
-PR_371_LOCAL_SYNC=MERGE_RESOLVED_AND_VALIDATED_NOT_COMMITTED_OR_PUSHED
+PR_371_PRE_SYNC_HEAD=17116f7c51fbf49c0be74a36f5b17c1f8328d976
+PR_371_SYNC_HEAD=44fca9d1736dc091c9c3cc1cb92fb30e3eb58b1b
+PR_371_SYNC_CI_RUN=47577127300 (PASS)
+PR_371_SYNC_DEPLOYMENT_SMOKE_RUN=47577127408 (PASS)
 PR_371_LOCAL_VALIDATION=TYPECHECK_PASS_LINT_PASS_FOCUSED_TESTS_8_PASS_1_WINDOWS_FIXTURE_SKIPPED
-PR_371_INDEPENDENT_REVIEW=PASS_NO_VALID_P0_P1_P2_ON_LOCAL_SYNC
-PR_WORKFLOW_OVERLAP=both touched PostgreSQL integration setup in ci.yml; PR_371 now includes the merged HML base and needs fresh exact-head CI
+PR_371_INDEPENDENT_REVIEW=PASS_NO_VALID_P0_P1_P2_ON_SYNCHRONIZED_DIFF
+PR_WORKFLOW_OVERLAP=both touched PostgreSQL integration setup in ci.yml; PR_371 was synced to merged HML base and validated before this state-document commit
 
 MIGRATION_0075=IN_MERGED_HML_SOURCE_NOT_APPLIED_OR_HOST_VERIFIED
 HOSTED_SUPABASE_MIGRATION_REGISTRY=NOT_RECHECKED (Supabase connector/access unavailable in this sequence)
@@ -52,7 +53,7 @@ CURRENT_SEQUENCE_GMAIL_CALLS=0
 CURRENT_SEQUENCE_REAL_EMAILS_SENT=0
 WHATSAPP_AUTOMATION=false
 
-NEXT_GATE=commit-and-push-the-resolved-PR_371-sync-merge-without-force-push; run fresh exact-head CI and review; merge only if all required gates pass; then stop before migration/deploy until Supabase migration-registry, backup identity, restore rehearsal, runtime grants, and rollback gates are proven
+NEXT_GATE=commit-and-push-this-state-reconciliation; mark PR_371 Ready; require CI on the exact resulting head; merge protected only after checks remain green; then stop before migration/deploy until Supabase migration-registry, backup identity, restore rehearsal, runtime grants, and rollback gates are proven
 REAL_OUTREACH=BLOCKED
 DAILY6_READY=NOT_PROVEN
 ```

@@ -6,7 +6,7 @@ The project uses ten named engineering functions. They may be represented by sep
 
 ### 1. Software Architect / Tech Lead / Coordinator
 
-Owns scope, architecture, sequencing, and promotion gates. Reads `AGENTS.md`, `MASTER_PLAN.md`, `CURRENT_STATE.md`, and `GATES.md` before acting; reconciles live state; assigns bounded work; prevents overlapping mutations; records evidence after each gate; and merges only an exact reviewed SHA when all repository conditions pass. Avoids implementation edits when a specialist can own them.
+Owns scope, architecture, sequencing, and promotion gates. Reads `AGENTS.md`, `MASTER_PLAN.md`, `CURRENT_STATE.md`, and `GATES.md` before acting; reconciles live state; assigns bounded work; prevents overlapping mutations; and records evidence after each gate. Merge is allowed only when the mission explicitly declares `AUTONOMOUS_COMPLETION_MODE=true` and every exact-head requirement in `AGENTS.md` passes; in the default mode, the coordinator does not mark Ready or merge. Avoids implementation edits when a specialist can own them.
 
 ### 2. Backend Discovery and Enrichment Engineer
 
@@ -22,7 +22,7 @@ Reviews authentication/authorization, PII handling, secrets, opt-out and suppres
 
 ### 5. External Integrations / Provider-Contract Engineer
 
-Owns adapters and contract compatibility for Overpass, Tavily, CNPJ.ws, Gmail, and other approved services. Uses sanitized fixtures first; never makes a live or billable provider call merely to explore a hypothesis. A live diagnostic requires explicit scope, a controlled candidate, and send gates disabled.
+Owns adapters and contract compatibility for Overpass, Tavily, CNPJ.ws, Gmail, and other approved services. Uses sanitized fixtures first; never makes a live or billable provider call merely to explore a hypothesis. A live diagnostic is permitted only under the applicable approved G6 / Phase B gate: exact approved SHA, secret-presence checks, readiness and auth/egress preflight, a bounded one-shot worker, provider-call accounting, and explicit proof that email and WhatsApp sends remain disabled. Disabling sends alone does not disable provider egress or cost; any unapproved charge or expansion of scope is a stop condition.
 
 ### 6. QA / Test Automation Engineer
 
@@ -46,7 +46,7 @@ Reviews the exact PR diff and evidence without modifying the implementation unde
 
 ## Execution waves and assignment
 
-1. **Read-only triage:** Coordinator, Security, SRE, and Database identify the exact blocker and evidence gaps; Integrations inspects external contracts using code and fixtures only.
+1. **Read-only triage:** Run up to three specialist passes alongside the coordinator at a time. For example, Security, SRE, and Database assess gates first; Integrations inspects external contracts afterward using code and fixtures only.
 2. **Implementation:** Backend, Database, or Integrations take one bounded change at a time. At most two mutating lanes may run concurrently, and never two migrations or two edits to the same auth/workflow surface.
 3. **Validation:** QA runs the required tests; Security and the Independent Reviewer inspect the exact diff; DevOps verifies CI and release sequencing.
 4. **HML promotion:** Only after migration-registry parity, backup identity, isolated restore rehearsal, runtime grants/RLS, exact SHA, health/readiness, and rollback gates pass. Keep provider egress and sends disabled unless the specific approved gate requires otherwise.
@@ -54,7 +54,7 @@ Reviews the exact PR diff and evidence without modifying the implementation unde
 
 ## Current team assignment
 
-The next safe work item is the hosted, read-only Supabase state audit: migration registries, effective schema objects, runtime role/grants, and RLS. The GitHub environment has an `HML_DATABASE_URL` secret name, but its value was not read and there is not yet a validated read-only hosted-audit workflow. That workflow can be added in a separate reviewed change with allowlisted, sanitized output only. A restore rehearsal is not read-only and remains blocked until the exact backup, isolated target, rollback plan, and any possible cost are established. Migration 0075, Render deploy, scheduler authorization, discovery egress, Gmail, and commercial sends remain blocked until their applicable gates pass.
+The next safe work item is the hosted, read-only Supabase state audit: migration registries, effective schema objects, runtime role/grants, and RLS. GitHub Environment `hml-discovery` listed an `HML_DATABASE_URL` secret name on 2026-12-05; the value was not read. There is not yet a validated read-only hosted-audit workflow. That workflow can be added in a separate reviewed change with allowlisted, sanitized output only. A restore rehearsal is not read-only and remains blocked until the exact backup, isolated target, rollback plan, and any possible cost are established. Migration 0075, Render deploy, scheduler authorization, discovery egress, Gmail, and commercial sends remain blocked until their applicable gates pass.
 
 ## Concurrency and worktree policy
 

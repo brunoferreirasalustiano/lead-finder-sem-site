@@ -238,7 +238,7 @@ const apiSchema = commonSchema.extend({
     z.string().regex(/^[0-9a-f]{64}$/i, 'HML_SMOKE_AUTH_TOKEN_HASH must be a SHA-256 hex digest').transform((value) => value.toLowerCase()),
   ),
   HML_SMOKE_AUTH_EXPIRES_AT: optionalEnvironmentString(
-    z.string().datetime({ offset: true }).transform((value) => new Date(value)),
+    z.string().datetime({ offset: true }),
   ),
   HML_SMOKE_AUTH_PRINCIPAL_ID: optionalEnvironmentString(
     z.string().trim().regex(/^hml-smoke-[a-z0-9-]{1,80}$/, 'HML_SMOKE_AUTH_PRINCIPAL_ID must use the hml-smoke- prefix'),
@@ -248,7 +248,7 @@ const apiSchema = commonSchema.extend({
     z.string().regex(/^[0-9a-f]{64}$/i, 'HML_OPERATOR_AUTH_TOKEN_HASH must be a SHA-256 hex digest').transform((value) => value.toLowerCase()),
   ),
   HML_OPERATOR_AUTH_EXPIRES_AT: optionalEnvironmentString(
-    z.string().datetime({ offset: true }).transform((value) => new Date(value)),
+    z.string().datetime({ offset: true }),
   ),
   HML_OPERATOR_AUTH_PRINCIPAL_ID: optionalEnvironmentString(
     z.string().trim().regex(/^hml-[a-z0-9-]{1,80}$/, 'HML_OPERATOR_AUTH_PRINCIPAL_ID must use an hml- prefix'),
@@ -258,7 +258,7 @@ const apiSchema = commonSchema.extend({
     z.string().regex(/^[0-9a-f]{64}$/i, 'HML_OPPORTUNITY_REVIEW_AUTH_TOKEN_HASH must be a SHA-256 hex digest').transform((value) => value.toLowerCase()),
   ),
   HML_OPPORTUNITY_REVIEW_AUTH_EXPIRES_AT: optionalEnvironmentString(
-    z.string().datetime({ offset: true }).transform((value) => new Date(value)),
+    z.string().datetime({ offset: true }),
   ),
   HML_OPPORTUNITY_REVIEW_AUTH_PRINCIPAL_ID: optionalEnvironmentString(
     z.string().trim().regex(/^hml-opportunity-[a-z0-9-]{1,80}$/, 'HML_OPPORTUNITY_REVIEW_AUTH_PRINCIPAL_ID must use the hml-opportunity- prefix'),
@@ -268,7 +268,7 @@ const apiSchema = commonSchema.extend({
     z.string().regex(/^[0-9a-f]{64}$/i, 'HML_DISCOVERY_AUTH_TOKEN_HASH must be a SHA-256 hex digest').transform((value) => value.toLowerCase()),
   ),
   HML_DISCOVERY_AUTH_EXPIRES_AT: optionalEnvironmentString(
-    z.string().datetime({ offset: true }).transform((value) => new Date(value)),
+    z.string().datetime({ offset: true }),
   ),
   HML_DISCOVERY_AUTH_PRINCIPAL_ID: optionalEnvironmentString(
     z.string().trim().regex(/^hml-discovery-[a-z0-9-]{1,80}$/, 'HML_DISCOVERY_AUTH_PRINCIPAL_ID must use the hml-discovery- prefix'),
@@ -278,7 +278,7 @@ const apiSchema = commonSchema.extend({
     z.string().regex(/^[0-9a-f]{64}$/i, 'HML_DAILY6_AUTH_TOKEN_HASH must be a SHA-256 hex digest').transform((value) => value.toLowerCase()),
   ),
   HML_DAILY6_AUTH_EXPIRES_AT: optionalEnvironmentString(
-    z.string().datetime({ offset: true }).transform((value) => new Date(value)),
+    z.string().datetime({ offset: true }),
   ),
   HML_DAILY6_AUTH_PRINCIPAL_ID: optionalEnvironmentString(
     z.string().trim().regex(/^hml-daily6-[a-z0-9-]{1,80}$/, 'HML_DAILY6_AUTH_PRINCIPAL_ID must use the hml-daily6- prefix'),
@@ -347,7 +347,7 @@ const apiSchema = commonSchema.extend({
     }
     if (!configuration.HML_SMOKE_AUTH_EXPIRES_AT) {
       context.addIssue({ code: 'custom', path: ['HML_SMOKE_AUTH_EXPIRES_AT'], message: 'HML_SMOKE_AUTH_EXPIRES_AT is required when HML_SMOKE_AUTH_ENABLED=true' });
-    } else if (configuration.HML_SMOKE_AUTH_EXPIRES_AT.getTime() <= Date.now()) {
+    } else if (Date.parse(configuration.HML_SMOKE_AUTH_EXPIRES_AT) <= Date.now()) {
       context.addIssue({ code: 'custom', path: ['HML_SMOKE_AUTH_EXPIRES_AT'], message: 'HML_SMOKE_AUTH_EXPIRES_AT must be in the future' });
     }
     if (!configuration.HML_SMOKE_AUTH_PRINCIPAL_ID) {
@@ -378,7 +378,7 @@ const apiSchema = commonSchema.extend({
     }
     if (!configuration.HML_OPERATOR_AUTH_EXPIRES_AT) {
       context.addIssue({ code: 'custom', path: ['HML_OPERATOR_AUTH_EXPIRES_AT'], message: 'HML_OPERATOR_AUTH_EXPIRES_AT is required when HML_OPERATOR_AUTH_ENABLED=true' });
-    } else if (configuration.HML_OPERATOR_AUTH_EXPIRES_AT.getTime() <= Date.now()) {
+    } else if (Date.parse(configuration.HML_OPERATOR_AUTH_EXPIRES_AT) <= Date.now()) {
       context.addIssue({ code: 'custom', path: ['HML_OPERATOR_AUTH_EXPIRES_AT'], message: 'HML_OPERATOR_AUTH_EXPIRES_AT must be in the future' });
     }
     if (!configuration.HML_OPERATOR_AUTH_PRINCIPAL_ID) {
@@ -665,7 +665,7 @@ const apiSchema = commonSchema.extend({
     }
     if (!auth.tokenHash) context.addIssue({ code: 'custom', path: [auth.tokenPath], message: `${auth.tokenPath} is required when ${auth.enabledPath}=true` });
     if (!auth.expiresAt) context.addIssue({ code: 'custom', path: [auth.expiresPath], message: `${auth.expiresPath} is required when ${auth.enabledPath}=true` });
-    else if (auth.expiresAt.getTime() <= Date.now()) context.addIssue({ code: 'custom', path: [auth.expiresPath], message: `${auth.expiresPath} must be in the future` });
+    else if (Date.parse(auth.expiresAt) <= Date.now()) context.addIssue({ code: 'custom', path: [auth.expiresPath], message: `${auth.expiresPath} must be in the future` });
     if (!auth.principalId) context.addIssue({ code: 'custom', path: [auth.principalPath], message: `${auth.principalPath} is required when ${auth.enabledPath}=true` });
   }
   if (configuration.HML_DISCOVERY_AUTH_PRINCIPAL_ID
@@ -731,7 +731,24 @@ const apiSchema = commonSchema.extend({
       context.addIssue({ code: 'custom', path: ['CAMPAIGN_DAILY_LIMIT_EMAIL'], message: 'DAILY6_PILOT_ENABLED cannot exceed the Daily-6 hard limit' });
     }
   }
-});
+}).transform((configuration) => ({
+  ...configuration,
+  HML_SMOKE_AUTH_EXPIRES_AT: configuration.HML_SMOKE_AUTH_EXPIRES_AT
+    ? new Date(configuration.HML_SMOKE_AUTH_EXPIRES_AT)
+    : undefined,
+  HML_OPERATOR_AUTH_EXPIRES_AT: configuration.HML_OPERATOR_AUTH_EXPIRES_AT
+    ? new Date(configuration.HML_OPERATOR_AUTH_EXPIRES_AT)
+    : undefined,
+  HML_OPPORTUNITY_REVIEW_AUTH_EXPIRES_AT: configuration.HML_OPPORTUNITY_REVIEW_AUTH_EXPIRES_AT
+    ? new Date(configuration.HML_OPPORTUNITY_REVIEW_AUTH_EXPIRES_AT)
+    : undefined,
+  HML_DISCOVERY_AUTH_EXPIRES_AT: configuration.HML_DISCOVERY_AUTH_EXPIRES_AT
+    ? new Date(configuration.HML_DISCOVERY_AUTH_EXPIRES_AT)
+    : undefined,
+  HML_DAILY6_AUTH_EXPIRES_AT: configuration.HML_DAILY6_AUTH_EXPIRES_AT
+    ? new Date(configuration.HML_DAILY6_AUTH_EXPIRES_AT)
+    : undefined,
+}));
 
 const workerSchema = commonSchema.extend({
   DRY_RUN: z.enum(['true', 'false']).default('true').transform((value) => value === 'true'),

@@ -14,6 +14,6 @@
     "@lead-finder/email": "*",
     "@lead-finder/shared": "*",
     "fastify": "^5.12.1",
-    "zod": "^3.25.67"
+    "zod": "^4.6.7"
   }
 }

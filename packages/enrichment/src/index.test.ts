@@ -71,7 +71,7 @@ describe('enrichment contracts', () => {
       endpoint: 'https://enrichment.test', timeoutMs: 100, maxRetries: 0,
       fetchFn: vi.fn().mockResolvedValue(new Response('', { status: 504 })),
     });
-    await expect(provider.enrich({ lead: { osmType: 'node', osmId: '1', name: 'X', category: 'saloes-de-beleza', phone: null, whatsapp: null, email: null, website: null, instagram: null, facebook: null, address: null, city: 'Campinas', state: 'SP', latitude: null, longitude: null, isClosed: false } })).rejects.toMatchObject({ code: 'SOURCE_TEMPORARILY_UNAVAILABLE', reason: 'HTTP_SERVER_ERROR', httpStatus: 504 } satisfies Partial<EnrichmentError>);
+    await expect(provider.enrich({ lead: { osmType: 'node', osmId: '1', name: 'X', category: 'saloes-de-beleza', phone: null, whatsapp: null, email: null, website: null, instagram: null, facebook: null, address: null, city: 'Campinas', state: 'SP', latitude: null, longitude: null, isClosed: false } })).rejects.toMatchObject({ code: 'SOURCE_TEMPORARILY_UNAVAILABLE', reason: 'HTTP_STATUS_UNEXPECTED', failureStage: 'ENRICHMENT_REQUEST', httpStatus: 504, retryable: true } satisfies Partial<EnrichmentError>);
   });
 
   it('classifies malformed successful responses as invalid source data', async () => {
@@ -82,12 +82,33 @@ describe('enrichment contracts', () => {
     await expect(provider.enrich({ lead: { osmType: 'node', osmId: '2', name: 'X', category: 'saloes-de-beleza', phone: null, whatsapp: null, email: null, website: null, instagram: null, facebook: null, address: null, city: 'Campinas', state: 'SP', latitude: null, longitude: null, isClosed: false } })).rejects.toMatchObject({ code: 'INVALID_SOURCE_RESPONSE', reason: 'INVALID_JSON', httpStatus: 200 });
   });
 
+  it('rejects a successful HTTP response that violates the enrichment result schema', async () => {
+    const provider = new HttpBusinessEnrichmentProvider({
+      endpoint: 'https://enrichment.test', timeoutMs: 100, maxRetries: 0,
+      fetchFn: vi.fn().mockResolvedValue(new Response(JSON.stringify({ identity: { email: 'private@example.invalid' } }), { status: 200 })),
+    });
+    await expect(provider.enrich({ lead: { osmType: 'node', osmId: '3', name: 'X', category: 'saloes-de-beleza', phone: null, whatsapp: null, email: null, website: null, instagram: null, facebook: null, address: null, city: 'Campinas', state: 'SP', latitude: null, longitude: null, isClosed: false } })).rejects.toMatchObject({
+      code: 'INVALID_SOURCE_RESPONSE',
+      diagnostic: {
+        provider: 'ENRICHMENT_HTTP',
+        failureStage: 'ENRICHMENT_RESPONSE',
+        failureReason: 'SCHEMA_MISMATCH',
+        httpStatus: 200,
+        retryable: false,
+      },
+    });
+  });
+
   it('drops invalid diagnostic fields and reports only the closed fallback', () => {
     const error = new EnrichmentError(
       'private details', 'INVALID_SOURCE_RESPONSE', undefined, 'TAVILY',
-      { reason: 'NOT_ALLOWED', httpStatus: 999 } as never,
+      { failureStage: 'SEARCH_RESPONSE', failureReason: 'SCHEMA_MISMATCH', retryable: false, rawBody: 'private payload' } as never,
     );
-    expect(error).toMatchObject({ reason: 'UNKNOWN' });
+    expect(error).toMatchObject({
+      reason: 'UNKNOWN',
+      diagnostic: { provider: 'TAVILY', failureStage: 'UNKNOWN', failureReason: 'UNKNOWN', retryable: false },
+    });
     expect(error.httpStatus).toBeUndefined();
+    expect(JSON.stringify(error.diagnostic)).not.toContain('private payload');
   });
 });

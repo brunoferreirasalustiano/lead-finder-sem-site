@@ -67,7 +67,8 @@ GRANT INSERT ON TABLE
   public.lead_contacts,
   public.lead_evidence
 TO lead_finder_discovery_runtime;
-GRANT UPDATE (status,error,lease_token,lease_expires_at,attempt_count,updated_at)
+GRANT UPDATE (status,error,lease_token,lease_expires_at,attempt_count,updated_at,
+  failure_provider,failure_stage,failure_reason,failure_http_status,failure_retryable)
   ON TABLE public.collection_jobs
 TO lead_finder_discovery_runtime;
 GRANT UPDATE (status,website_status,updated_at)

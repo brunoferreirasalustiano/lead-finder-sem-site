@@ -229,6 +229,12 @@ jobs:
         run: npm run test:migration-registry
       - name: Reapply and verify HML runtime grants after migrations
         run: npm run test:runtime-grants-after-migrations
+      - name: Verify least-privilege discovery diagnostic column grants
+        run: |
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f database/security/create_lead_finder_discovery_runtime_hml.sql
+          npm run test:collection-source-diagnostics-acl
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f database/security/create_lead_finder_discovery_runtime_hml.sql
+          npm run test:collection-source-diagnostics-acl
       - name: Verify Supabase Data API deny-all defaults on PostgreSQL
         run: npm run test:supabase-data-api-security
       - name: Verify manual assisted messaging on PostgreSQL 16
@@ -329,6 +335,10 @@ jobs:
         run: |
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f database/security/create_lead_finder_contact_resolver_runtime.sql
           npm run test:runtime-grants-after-migrations
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f database/security/create_lead_finder_discovery_runtime_hml.sql
+          npm run test:collection-source-diagnostics-acl
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f database/security/create_lead_finder_discovery_runtime_hml.sql
+          npm run test:collection-source-diagnostics-acl
       - name: Verify narrow role and migration behavior on PostgreSQL 17
         run: |
           npm run test:narrow-contact-resolution

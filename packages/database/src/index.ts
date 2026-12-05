@@ -7,10 +7,13 @@ import {
   normalizeAddress,
   normalizeBusinessName,
   collectionRequestIdentitySchema,
+  collectionFailureCodeSchema,
   diagnosticCollectionIdentitySchema,
   parseCollectionRequestIdentity,
   parseDiagnosticCollectionIdentity,
+  sanitizeSourceFailureDiagnostic,
   type AuthorizationContext,
+  type SourceFailureDiagnostic,
   type LeadStatus,
   type NormalizedLead,
 } from '@lead-finder/shared';
@@ -279,7 +282,8 @@ const collectionMaxAttempts = 3;
 const safeCollectionError = (error?: string): string | null => {
   if (!error) return null;
   const code = error.split(':', 1)[0]?.trim() || 'COLLECTION_FAILED';
-  return /^[A-Z0-9_]{1,80}$/u.test(code) ? code : 'COLLECTION_FAILED';
+  const parsed = collectionFailureCodeSchema.safeParse(code);
+  return parsed.success ? parsed.data : 'COLLECTION_FAILED';
 };
 
 export async function claimCollection(db: Database, requestIdentity?: string) {
@@ -331,11 +335,31 @@ export async function claimCollection(db: Database, requestIdentity?: string) {
     return { ...job, payload: envelope.input, leaseToken };
   });
 }
-export async function finishCollection(db: Database, id: string, error?: string, leaseToken?: string) {
+export async function finishCollection(
+  db: Database,
+  id: string,
+  error?: string,
+  leaseToken?: string,
+  failureDiagnostic?: SourceFailureDiagnostic,
+) {
+  const diagnostic = error
+    ? sanitizeSourceFailureDiagnostic(failureDiagnostic)
+    : undefined;
   await db.transaction(async (tx) => {
     const result = await tx
       .update(collectionJobs)
-      .set({ status: error ? 'FAILED' : 'COMPLETED', error: safeCollectionError(error), leaseToken: null, leaseExpiresAt: null, updatedAt: new Date() })
+      .set({
+        status: error ? 'FAILED' : 'COMPLETED',
+        error: safeCollectionError(error),
+        failureProvider: diagnostic?.provider ?? null,
+        failureStage: diagnostic?.failureStage ?? null,
+        failureReason: diagnostic?.failureReason ?? null,
+        failureHttpStatus: diagnostic?.httpStatus ?? null,
+        failureRetryable: diagnostic?.retryable ?? null,
+        leaseToken: null,
+        leaseExpiresAt: null,
+        updatedAt: new Date(),
+      })
       .where(and(eq(collectionJobs.id, id), eq(collectionJobs.status, 'PROCESSING'), ...(leaseToken ? [eq(collectionJobs.leaseToken, leaseToken)] : [])))
       .returning({ id: collectionJobs.id, requestIdentity: collectionJobs.requestIdentity, requestMode: collectionJobs.requestMode });
     if (leaseToken && result.length !== 1) throw new Error('COLLECTION_LEASE_LOST');

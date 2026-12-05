@@ -73,12 +73,38 @@ describe('retry', () =>
     expect(fetchFn).toHaveBeenCalledTimes(2);
   }, 2000));
 
-describe('source failures', () =>
+describe('source failures', () => {
   it('classifies a bounded 504 failure as temporary unavailability', async () => {
     const client = new OverpassClient({
       endpoint: 'https://x.test', timeoutMs: 100, maxRetries: 0,
       fetchFn: vi.fn().mockResolvedValue(new Response('', { status: 504 })),
     });
     await expect(client.collect({ city: 'Campinas', state: 'SP', country: 'Brasil', category: 'oficinas', limit: 1 }))
-      .rejects.toMatchObject({ code: 'SOURCE_TEMPORARILY_UNAVAILABLE' } satisfies Partial<OverpassError>);
-  }));
+      .rejects.toMatchObject({
+        code: 'SOURCE_TEMPORARILY_UNAVAILABLE',
+        diagnostic: {
+          provider: 'OVERPASS',
+          failureStage: 'COLLECTION_REQUEST',
+          failureReason: 'HTTP_STATUS_UNEXPECTED',
+          httpStatus: 504,
+          retryable: true,
+        },
+      } satisfies Partial<OverpassError>);
+  });
+  it('classifies malformed responses and transport failures without raw details', async () => {
+    const collect = (fetchFn: typeof fetch) => new OverpassClient({
+      endpoint: 'https://x.test', timeoutMs: 50, maxRetries: 0, fetchFn,
+    }).collect({ city: 'Campinas', state: 'SP', country: 'Brasil', category: 'oficinas', limit: 1 });
+
+    await expect(collect(vi.fn().mockResolvedValue(new Response('{private-body', { status: 200 }))))
+      .rejects.toMatchObject({ diagnostic: { failureReason: 'INVALID_JSON', failureStage: 'COLLECTION_RESPONSE', retryable: false } });
+    await expect(collect(vi.fn().mockResolvedValue(new Response(JSON.stringify({ private: 'ignored' }), { status: 200 }))))
+      .rejects.toMatchObject({ diagnostic: { failureReason: 'REQUIRED_FIELD_MISSING', failureStage: 'COLLECTION_RESPONSE', retryable: false } });
+    await expect(collect(vi.fn().mockResolvedValue(new Response(JSON.stringify({ elements: [{ type: 'bad', id: 'private' }] }), { status: 200 }))))
+      .rejects.toMatchObject({ diagnostic: { failureReason: 'SCHEMA_MISMATCH', failureStage: 'COLLECTION_RESPONSE', retryable: false } });
+    await expect(collect(vi.fn().mockRejectedValue(Object.assign(new Error('private timeout'), { name: 'AbortError' }))))
+      .rejects.toMatchObject({ diagnostic: { failureReason: 'TIMEOUT', failureStage: 'COLLECTION_REQUEST', retryable: true } });
+    await expect(collect(vi.fn().mockRejectedValue(new TypeError('private network details'))))
+      .rejects.toMatchObject({ diagnostic: { failureReason: 'NETWORK_ERROR', failureStage: 'COLLECTION_REQUEST', retryable: true } });
+  });
+});

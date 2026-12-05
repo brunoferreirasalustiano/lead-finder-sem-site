@@ -192,7 +192,7 @@ jobs:
           docker compose -f docker-compose.yml -f docker-compose.production.yml run --rm restore-suppression node --input-type=module -e "import postgres from 'postgres'; const sql=postgres(process.env.DATABASE_URL,{max:1}); const rows=await sql\`select count(*)::int count from public.schema_migrations\`; if(!rows[0]?.count)process.exit(2); await sql.end(); console.log(JSON.stringify({result:'RESTORE_COMPOSE_REACHABLE'}));"
           [[ "$(docker compose -f docker-compose.yml -f docker-compose.production.yml --profile tools ps --services --status running)" == postgres ]]
   integration:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     services:
       postgres:
         image: postgres:16-alpine
@@ -214,6 +214,17 @@ jobs:
         with: { node-version: 22, cache: npm }
       - run: npm ci --no-audit
       - run: npm run build
+      - name: Install PostgreSQL 16 client utilities for matching integration service
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends --yes postgresql-client-16
+          echo "/usr/lib/postgresql/16/bin" >> "$GITHUB_PATH"
+      - name: Verify PostgreSQL 16 client and server versions
+        run: |
+          pg_dump --version | grep -Eq '^pg_dump \(PostgreSQL\) 16\.'
+          pg_restore --version | grep -Eq '^pg_restore \(PostgreSQL\) 16\.'
+          server_version="$(psql "$DATABASE_URL" -Atqc 'SHOW server_version_num')"
+          [[ "$server_version" == 16* ]]
       - name: Apply migrations through the pre-consumer baseline
         shell: bash
         run: |
@@ -229,6 +240,12 @@ jobs:
         run: npm run test:migration-registry
       - name: Reapply and verify HML runtime grants after migrations
         run: npm run test:runtime-grants-after-migrations
+      - name: Verify least-privilege discovery diagnostic column grants
+        run: |
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f database/security/create_lead_finder_discovery_runtime_hml.sql
+          npm run test:collection-source-diagnostics-acl
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f database/security/create_lead_finder_discovery_runtime_hml.sql
+          npm run test:collection-source-diagnostics-acl
       - name: Verify Supabase Data API deny-all defaults on PostgreSQL
         run: npm run test:supabase-data-api-security
       - name: Verify manual assisted messaging on PostgreSQL 16
@@ -329,6 +346,10 @@ jobs:
         run: |
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f database/security/create_lead_finder_contact_resolver_runtime.sql
           npm run test:runtime-grants-after-migrations
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f database/security/create_lead_finder_discovery_runtime_hml.sql
+          npm run test:collection-source-diagnostics-acl
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f database/security/create_lead_finder_discovery_runtime_hml.sql
+          npm run test:collection-source-diagnostics-acl
       - name: Verify narrow role and migration behavior on PostgreSQL 17
         run: |
           npm run test:narrow-contact-resolution

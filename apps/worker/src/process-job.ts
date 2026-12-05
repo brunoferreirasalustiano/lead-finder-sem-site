@@ -12,20 +12,42 @@ import {
   type Database,
 } from '@lead-finder/database';
 import { calculateLeadScore } from '@lead-finder/lead-scoring';
-import type { OverpassClient } from '@lead-finder/overpass-client';
-import { EnrichmentError, type BusinessContactEnrichmentProvider, type SourceFailureReason } from '@lead-finder/enrichment';
-import { collectSchema, type NormalizedLead } from '@lead-finder/shared';
+import { OverpassError, type OverpassClient } from '@lead-finder/overpass-client';
+import { EnrichmentError, type BusinessContactEnrichmentProvider } from '@lead-finder/enrichment';
+import {
+  collectionFailureCodeSchema,
+  sanitizeSourceFailureDiagnostic,
+  unknownSourceFailureDiagnostic,
+  collectSchema,
+  type CollectionFailureCode,
+  type NormalizedLead,
+  type SourceFailureDiagnostic,
+} from '@lead-finder/shared';
 
 export type CollectionFailureTelemetry = {
-  code: string;
-  provider?: string;
+  code: CollectionFailureCode;
+  diagnostic: SourceFailureDiagnostic;
   retryAfterSeconds?: number;
-  reason?: SourceFailureReason;
-  httpStatus?: number;
 };
 
 const identityKey = (value: { osmType: string; osmId: string }) => `${value.osmType}:${value.osmId}`;
 const present = (value: string | null | undefined) => Boolean(value?.trim());
+const sourceDiagnostic = (error: unknown): SourceFailureDiagnostic => {
+  if (error instanceof EnrichmentError || error instanceof OverpassError) {
+    return sanitizeSourceFailureDiagnostic(error.diagnostic);
+  }
+  return unknownSourceFailureDiagnostic;
+};
+
+const collectionFailureCode = (error: unknown): CollectionFailureCode => {
+  const candidate = error instanceof Error && error.message === 'COLLECTION_LEASE_LOST'
+    ? 'COLLECTION_LEASE_LOST'
+    : error && typeof error === 'object' && 'code' in error
+      ? (error as { code?: unknown }).code
+      : undefined;
+  const parsed = collectionFailureCodeSchema.safeParse(candidate);
+  return parsed.success ? parsed.data : 'COLLECTION_FAILED';
+};
 
 export function applyCollectionAreaDefaults(
   area: { city: string; state: string },
@@ -78,7 +100,6 @@ export async function processNextJob(
 ): Promise<boolean> {
   const job = await claimCollection(db, requestIdentity);
   if (!job) return false;
-  let providerCallInFlight = false;
   try {
     const input = collectSchema.parse(job.payload);
     const normalized = applyCollectionAreaDefaults(
@@ -100,33 +121,23 @@ export async function processNextJob(
         if (!persisted) continue;
         if (legacyRecheckIdentities.has(identityKey(lead))
           && !(await claimLegacyWebsiteRecheck(db, persisted.id))) continue;
-        providerCallInFlight = true;
         const result = await enrichmentProvider.enrich({ lead });
-        providerCallInFlight = false;
         await recordLeadEnrichment(db, persisted.id, result);
       }
       if (!(await renewCollectionLease(db, job.id, job.leaseToken))) throw new Error('COLLECTION_LEASE_LOST');
     }
     await finishCollection(db, job.id, undefined, job.leaseToken);
   } catch (error) {
-    const code = error && typeof error === 'object' && 'code' in error
-      && typeof (error as { code?: unknown }).code === 'string'
-      ? (error as { code: string }).code
-      : 'COLLECTION_FAILED';
+    const code = collectionFailureCode(error);
+    const diagnostic = sourceDiagnostic(error);
     const retryAfterSeconds = error instanceof EnrichmentError ? error.retryAfterSeconds : undefined;
     onFailure?.({
       code,
-      ...(error instanceof EnrichmentError && error.provider !== undefined
-        ? { provider: error.provider }
-        : enrichmentProvider === undefined || !providerCallInFlight
-          ? {}
-          : { provider: enrichmentProvider.name }),
+      diagnostic,
       ...(retryAfterSeconds === undefined ? {} : { retryAfterSeconds }),
-      ...(error instanceof EnrichmentError && error.reason !== undefined ? { reason: error.reason } : {}),
-      ...(error instanceof EnrichmentError && error.httpStatus !== undefined ? { httpStatus: error.httpStatus } : {}),
     });
     if (code === 'COLLECTION_LEASE_LOST') throw error;
-    await finishCollection(db, job.id, code, job.leaseToken);
+    await finishCollection(db, job.id, code, job.leaseToken, diagnostic);
   }
   return true;
 }

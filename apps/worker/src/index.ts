@@ -74,10 +74,12 @@ const processCollection = createCollectionProcessor(db, {
     console.error(JSON.stringify({
       event: 'collection_source_failure',
       code: failure.code,
-      ...(failure.provider === undefined ? {} : { provider: failure.provider }),
+      provider: failure.diagnostic.provider,
+      failureStage: failure.diagnostic.failureStage,
+      failureReason: failure.diagnostic.failureReason,
+      retryable: failure.diagnostic.retryable,
+      ...(failure.diagnostic.httpStatus === undefined ? {} : { httpStatus: failure.diagnostic.httpStatus }),
       ...(failure.retryAfterSeconds === undefined ? {} : { retryAfterSeconds: failure.retryAfterSeconds }),
-      ...(failure.reason === undefined ? {} : { reason: failure.reason }),
-      ...(failure.httpStatus === undefined ? {} : { httpStatus: failure.httpStatus }),
     }));
   },
   identity,

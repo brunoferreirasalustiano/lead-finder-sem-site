@@ -1,6 +1,57 @@
 # Lead Finder Brasil — Current Autonomous State
 
-Last reconciled: 2026-08-13T03:14Z.
+Last reconciled: 2026-12-05T22:09Z.
+
+## Current reconciliation — 2026-12-05
+
+This block is the authoritative current state. The sections below are a preserved historical snapshot from 2026-08-13 and must not be treated as current evidence.
+
+```text
+REPO=brunoferreirasalustiano/lead-finder-sem-site
+MAIN_SHA=38c6fa35130597d156309c2a08b9dc379e811c27
+HML_BRANCH=hml/render-supabase-plan-b
+HML_SHA=163b6aae13d749387c6834da100b1d149b7c01b6
+SCHEDULER_EXPECTED_OPERATIONAL_SHA=5dcd58f33d47768259e95e5c289e2e1a8a72697d
+HML_SCHEDULER_PIN_MATCH=FAIL
+
+RENDER_SERVICE=lead-finder-api-hml
+RENDER_SERVICE_ID=srv-d9fbpp6rnols73bko9f0
+RENDER_WORKSPACE=Bruno's workspace (tea-d72o44oule4c73cut1l0)
+RENDER_PLAN=free
+RENDER_AUTO_DEPLOY=off
+RENDER_LIVE_SHA=163b6aae13d749387c6834da100b1d149b7c01b6
+RENDER_DEPLOY_ID=dep-db4esnrtqb8s73f1t710
+RENDER_HEALTH=PASS_AFTER_WARMUP
+RENDER_READINESS=PASS
+RENDER_COLD_START_OBSERVATION=first GET /health returned HTTP 000 at 15s cap; subsequent GET /health and GET /health/ready returned 200
+RENDER_COLD_START_ROOT_CAUSE=NOT_PROVEN (no correlated event/log found in queried window)
+
+PR_370=OPEN_DRAFT
+PR_370_HEAD=8f8f99b425f5e029b048f8b03416900789629d17
+PR_370_CI_RUN=47548128803
+PR_370_CI=PASS
+PR_370_INDEPENDENT_REVIEW=PASS_NO_VALID_P0_P1_P2
+PR_371=OPEN_DRAFT
+PR_371_HEAD=17116f7c51fbf49c0be74a36f5b17c1f8328d976
+PR_371_CI_RUN=47554271404
+PR_371_CI=PASS
+PR_371_INDEPENDENT_REVIEW=PASS_NO_VALID_P0_P1_P2
+PR_WORKFLOW_OVERLAP=both touch the PostgreSQL integration setup in ci.yml; merge sequentially and revalidate the second PR after base advances
+
+MIGRATION_0075=PR_370_ONLY
+HOSTED_SUPABASE_MIGRATION_REGISTRY=NOT_RECHECKED
+HISTORICAL_INVALID_SOURCE_RESPONSE_ROOT_CAUSE=NOT_PROVEN
+CURRENT_SEQUENCE_PROVIDER_CALLS=0
+CURRENT_SEQUENCE_GMAIL_CALLS=0
+CURRENT_SEQUENCE_REAL_EMAILS_SENT=0
+WHATSAPP_AUTOMATION=false
+
+NEXT_GATE=run PR_370 exact-head CI after this state update; then mark Ready and merge by exact SHA only while all review/CI gates remain PASS; afterward run merged-SHA CI, validate migration/deploy in HML, and reconcile scheduler pin before any controlled discovery
+REAL_OUTREACH=BLOCKED
+DAILY6_READY=NOT_PROVEN
+```
+
+## Historical snapshot — 2026-08-13
 
 This file is the resume point after model capacity errors, disconnects, context compaction or agent handoff. Current external state always wins over this file; update this file after every completed gate.
 

@@ -1,16 +1,33 @@
 import type { Category, CollectInput, NormalizedLead } from '@lead-finder/shared';
+import { z } from 'zod';
+import {
+  sanitizeSourceFailureDiagnostic,
+  type SourceFailureDiagnostic,
+  type SourceFailureDiagnosticInput,
+} from '@lead-finder/shared';
 
 interface OsmElement {
   type: 'node' | 'way' | 'relation';
   id: number;
-  lat?: number;
-  lon?: number;
-  center?: { lat: number; lon: number };
-  tags?: Record<string, string>;
+  lat?: number | undefined;
+  lon?: number | undefined;
+  center?: { lat: number; lon: number } | undefined;
+  tags?: Record<string, string> | undefined;
 }
 interface OverpassResponse {
   elements: OsmElement[];
 }
+const overpassElementSchema = z.object({
+  type: z.enum(['node', 'way', 'relation']),
+  id: z.number().int().positive(),
+  lat: z.number().optional(),
+  lon: z.number().optional(),
+  center: z.object({ lat: z.number(), lon: z.number() }).passthrough().optional(),
+  tags: z.record(z.string(), z.string()).optional(),
+}).passthrough();
+const overpassResponseSchema = z.object({
+  elements: z.array(overpassElementSchema),
+}).passthrough();
 const categoryFilters: Record<Category, readonly string[]> = {
   oficinas: ['["shop"="car_repair"]'],
   autoeletricas: ['["craft"="electrician"]["vehicle"="yes"]', '["shop"="car_repair"]'],
@@ -75,12 +92,20 @@ export function buildOverpassQuery(input: CollectInput): string {
   return `[out:json][timeout:25];area["name"="${escapeArea(input.city)}"]->.searchArea;(${selectors});out center tags ${input.limit};/* ${area} */`;
 }
 export class OverpassError extends Error {
+  readonly diagnostic: SourceFailureDiagnostic;
+
   constructor(
     message: string,
     public readonly status?: number,
     public readonly code: 'SOURCE_TEMPORARILY_UNAVAILABLE' | 'INVALID_SOURCE_RESPONSE' = 'SOURCE_TEMPORARILY_UNAVAILABLE',
+    diagnostic: SourceFailureDiagnosticInput = {
+      failureStage: 'UNKNOWN',
+      failureReason: 'UNKNOWN',
+      retryable: false,
+    },
   ) {
     super(message);
+    this.diagnostic = sanitizeSourceFailureDiagnostic({ provider: 'OVERPASS', ...diagnostic });
   }
 }
 export interface OverpassClientOptions {
@@ -111,17 +136,53 @@ export class OverpassClient {
           signal: controller.signal,
         });
         if (!response.ok) {
+          const retryable = [429, 502, 504].includes(response.status);
           const error = new OverpassError(
-            `Overpass responded with ${response.status}`,
+            'Overpass returned an unexpected HTTP status',
             response.status,
-            [429, 502, 504].includes(response.status)
+            retryable
               ? 'SOURCE_TEMPORARILY_UNAVAILABLE'
               : 'INVALID_SOURCE_RESPONSE',
+            {
+              failureStage: 'COLLECTION_REQUEST',
+              failureReason: 'HTTP_STATUS_UNEXPECTED',
+              retryable,
+              httpStatus: response.status,
+            },
           );
-          if (![429, 502, 504].includes(response.status)) throw error;
+          if (!retryable) throw error;
           lastError = error;
         } else {
-          const data = (await response.json()) as OverpassResponse;
+          let payload: unknown;
+          try {
+            payload = await response.json();
+          } catch (error) {
+            if (error instanceof SyntaxError) {
+              throw new OverpassError('Overpass response is not valid JSON', response.status, 'INVALID_SOURCE_RESPONSE', {
+                failureStage: 'COLLECTION_RESPONSE',
+                failureReason: 'INVALID_JSON',
+                retryable: false,
+                httpStatus: response.status,
+              });
+            }
+            throw new OverpassError('Overpass response body could not be read', response.status, 'SOURCE_TEMPORARILY_UNAVAILABLE', {
+              failureStage: 'COLLECTION_RESPONSE',
+              failureReason: 'NETWORK_ERROR',
+              retryable: true,
+              httpStatus: response.status,
+            });
+          }
+          const parsed = overpassResponseSchema.safeParse(payload);
+          if (!parsed.success) {
+            const missingElements = !payload || typeof payload !== 'object' || !('elements' in payload);
+            throw new OverpassError('Overpass response does not match the expected schema', response.status, 'INVALID_SOURCE_RESPONSE', {
+              failureStage: 'COLLECTION_RESPONSE',
+              failureReason: missingElements ? 'REQUIRED_FIELD_MISSING' : 'SCHEMA_MISMATCH',
+              retryable: false,
+              httpStatus: response.status,
+            });
+          }
+          const data: OverpassResponse = parsed.data;
           return data.elements
             .map((e) => normalizeElement(e, input.category))
             .filter((lead) => !lead.website)
@@ -129,22 +190,23 @@ export class OverpassClient {
         }
       } catch (error) {
         lastError = error;
-        if (
-          error instanceof OverpassError &&
-          error.status &&
-          ![429, 502, 504].includes(error.status)
-        )
-          throw error;
+        if (error instanceof OverpassError && !error.diagnostic.retryable) throw error;
+        if (error instanceof OverpassError && error.code === 'INVALID_SOURCE_RESPONSE') throw error;
       } finally {
         clearTimeout(timer);
       }
       if (attempt < this.options.maxRetries)
         await new Promise((resolve) => setTimeout(resolve, Math.min(500 * 2 ** attempt, 4000)));
     }
-    throw new OverpassError(
-      `Overpass request failed after retries: ${lastError instanceof Error ? lastError.message : 'unknown error'}`,
-      lastError instanceof OverpassError ? lastError.status : undefined,
-      'SOURCE_TEMPORARILY_UNAVAILABLE',
-    );
+    const status = lastError instanceof OverpassError ? lastError.status : undefined;
+    const transportReason = lastError instanceof Error && ['AbortError', 'TimeoutError'].includes(lastError.name)
+      ? 'TIMEOUT'
+      : lastError instanceof OverpassError ? lastError.diagnostic.failureReason : 'NETWORK_ERROR';
+    throw new OverpassError('Overpass request failed after bounded retries', status, 'SOURCE_TEMPORARILY_UNAVAILABLE', {
+      failureStage: lastError instanceof OverpassError ? lastError.diagnostic.failureStage : 'COLLECTION_REQUEST',
+      failureReason: transportReason,
+      retryable: true,
+      ...(status === undefined ? {} : { httpStatus: status }),
+    });
   }
 }

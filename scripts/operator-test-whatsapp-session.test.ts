@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
 import { EXPECTED_WORKING_DIRECTORY } from './operator-test-whatsapp-preflight.js';
@@ -43,7 +43,7 @@ describe('operator WhatsApp session launcher', () => {
     expect(sessionScript).not.toContain('graph.facebook');
   });
 
-  it.runIf(process.platform === 'win32')(
+  it.runIf(process.platform === 'win32' && existsSync(EXPECTED_WORKING_DIRECTORY))(
     'runs the synthetic test mode without starting the console',
     () => {
       const result = spawnSync(

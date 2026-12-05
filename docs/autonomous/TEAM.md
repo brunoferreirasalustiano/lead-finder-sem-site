@@ -22,7 +22,7 @@ Reviews authentication/authorization, PII handling, secrets, opt-out and suppres
 
 ### 5. External Integrations / Provider-Contract Engineer
 
-Owns adapters and contract compatibility for Overpass, Tavily, CNPJ.ws, Gmail, and other approved services. Uses sanitized fixtures first; never makes a live or billable provider call merely to explore a hypothesis. A live diagnostic is permitted only under the applicable approved G6 / Phase B gate: exact approved SHA, secret-presence checks, readiness and auth/egress preflight, a bounded one-shot worker, provider-call accounting, and explicit proof that email and WhatsApp sends remain disabled. Disabling sends alone does not disable provider egress or cost; any unapproved charge or expansion of scope is a stop condition.
+Owns adapters and contract compatibility for Overpass, Tavily, CNPJ.ws, Gmail, and other approved services. Uses sanitized fixtures first; never makes a live or billable provider call merely to explore a hypothesis. A live diagnostic is permitted only under the applicable approved G6 / Phase B gate: exact approved SHA, secret-presence checks, readiness and auth/egress preflight, successful enqueue, one bounded one-shot worker, provider-call accounting, `GMAIL_CALLS=0`, `WHATSAPP_CALLS=0`, and explicit proof that email and WhatsApp sends remain disabled. Disabling sends alone does not disable provider egress or cost; any unapproved charge or expansion of scope is a stop condition.
 
 ### 6. QA / Test Automation Engineer
 

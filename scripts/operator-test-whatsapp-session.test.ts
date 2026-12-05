@@ -1,6 +1,5 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
-import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { EXPECTED_WORKING_DIRECTORY } from './operator-test-whatsapp-preflight.js';
 
@@ -13,19 +12,7 @@ const syntheticSecrets = [
   'synthetic-binding-key-0000000000000000000000000000',
   'synthetic-fingerprint-key-0000000000000000000000000',
 ];
-const windowsPowerShell = process.env.SystemRoot
-  ? join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
-  : 'powershell.exe';
-const powershellExecutionProbe = process.platform === 'win32'
-  ? spawnSync(windowsPowerShell, ['-NoProfile', '-NonInteractive', '-Command', 'exit 0'], {
-    encoding: 'utf8',
-    windowsHide: true,
-    timeout: 5_000,
-  })
-  : undefined;
-const canRunPowerShell = powershellExecutionProbe?.status === 0
-  && !powershellExecutionProbe.error
-  && existsSync(EXPECTED_WORKING_DIRECTORY);
+const canRunPowerShell = process.platform === 'win32' && existsSync(EXPECTED_WORKING_DIRECTORY);
 
 describe('operator WhatsApp session launcher', () => {
   it('uses process-scoped environment variables and clears BSTR memory', () => {
@@ -61,7 +48,7 @@ describe('operator WhatsApp session launcher', () => {
     'runs the synthetic test mode without starting the console',
     () => {
       const result = spawnSync(
-        windowsPowerShell,
+        'powershell',
         [
           '-NoProfile',
           '-ExecutionPolicy',

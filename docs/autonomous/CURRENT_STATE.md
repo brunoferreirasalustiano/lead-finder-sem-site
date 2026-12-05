@@ -1,6 +1,6 @@
 # Lead Finder Brasil — Current Autonomous State
 
-Last reconciled: 2026-12-05T22:09Z.
+Last reconciled: 2026-12-05T22:40Z.
 
 ## Current reconciliation — 2026-12-05
 
@@ -10,7 +10,7 @@ This block is the authoritative current state. The sections below are a preserve
 REPO=brunoferreirasalustiano/lead-finder-sem-site
 MAIN_SHA=38c6fa35130597d156309c2a08b9dc379e811c27
 HML_BRANCH=hml/render-supabase-plan-b
-HML_SHA=163b6aae13d749387c6834da100b1d149b7c01b6
+HML_SHA=258ea72215ac6d27993875aee2bff8fa06a24a78
 SCHEDULER_EXPECTED_OPERATIONAL_SHA=5dcd58f33d47768259e95e5c289e2e1a8a72697d
 HML_SCHEDULER_PIN_MATCH=FAIL
 
@@ -21,32 +21,42 @@ RENDER_PLAN=free
 RENDER_AUTO_DEPLOY=off
 RENDER_LIVE_SHA=163b6aae13d749387c6834da100b1d149b7c01b6
 RENDER_DEPLOY_ID=dep-db4esnrtqb8s73f1t710
-RENDER_HEALTH=PASS_AFTER_WARMUP
-RENDER_READINESS=PASS
-RENDER_COLD_START_OBSERVATION=first GET /health returned HTTP 000 at 15s cap; subsequent GET /health and GET /health/ready returned 200
-RENDER_COLD_START_ROOT_CAUSE=NOT_PROVEN (no correlated event/log found in queried window)
+RENDER_HEALTH=HTTP_000 (latest read-only GET /health timed out after 20s)
+RENDER_READINESS=PASS (one read-only GET /health/ready returned 200 immediately after the timeout)
+RENDER_COLD_START_ROOT_CAUSE=NOT_PROVEN (no correlated event/log evidence)
 
-PR_370=OPEN_DRAFT
-PR_370_HEAD=8f8f99b425f5e029b048f8b03416900789629d17
-PR_370_CI_RUN=47548128803
-PR_370_CI=PASS
+PR_370=MERGED
+PR_370_HEAD=ecc4286a8541f896b2f3ee741eeee10c4036963a
+PR_370_MERGE_SHA=258ea72215ac6d27993875aee2bff8fa06a24a78
+PR_370_EXACT_HEAD_CI_RUN=47575696243
+PR_370_POSTMERGE_CI_RUN=47576214442
+PR_370_POSTMERGE_CI=PASS
 PR_370_INDEPENDENT_REVIEW=PASS_NO_VALID_P0_P1_P2
-PR_371=OPEN_DRAFT
-PR_371_HEAD=17116f7c51fbf49c0be74a36f5b17c1f8328d976
-PR_371_CI_RUN=47554271404
-PR_371_CI=PASS
-PR_371_INDEPENDENT_REVIEW=PASS_NO_VALID_P0_P1_P2
-PR_WORKFLOW_OVERLAP=both touch the PostgreSQL integration setup in ci.yml; merge sequentially and revalidate the second PR after base advances
+PR_371=READY_FOR_REVIEW
+PR_371_PRE_SYNC_HEAD=17116f7c51fbf49c0be74a36f5b17c1f8328d976
+PR_371_SYNC_HEAD=44fca9d1736dc091c9c3cc1cb92fb30e3eb58b1b
+PR_371_SYNC_CI_RUN=47577127300 (PASS on code sync SHA 44fca9d)
+PR_371_SYNC_DEPLOYMENT_SMOKE_RUN=47577127408 (PASS on code sync SHA 44fca9d)
+PR_371_READY_HEAD=cece7bb8024234c434a50c82b7903a7e181cbf12 (state-document-only commit after validated code sync)
+PR_371_READY_CI=AWAITING_EXACT_HEAD_RESULTS
+PR_371_READY_SMOKE=IN_PROGRESS_ON_READY_HEAD
+PR_371_LOCAL_VALIDATION=TYPECHECK_PASS_LINT_PASS_FOCUSED_TESTS_8_PASS_1_WINDOWS_FIXTURE_SKIPPED
+PR_371_INDEPENDENT_REVIEW=PASS_NO_VALID_P0_P1_P2_ON_SYNCHRONIZED_DIFF
+PR_WORKFLOW_OVERLAP=both touched PostgreSQL integration setup in ci.yml; PR_371 was synced to merged HML base and validated before this state-document commit
 
-MIGRATION_0075=PR_370_ONLY
-HOSTED_SUPABASE_MIGRATION_REGISTRY=NOT_RECHECKED
+MIGRATION_0075=IN_MERGED_HML_SOURCE_NOT_APPLIED_OR_HOST_VERIFIED
+HOSTED_SUPABASE_MIGRATION_REGISTRY=NOT_RECHECKED (Supabase connector/access unavailable in this sequence)
+BACKUP_RESTORE_GATE=NOT_PROVEN
 HISTORICAL_INVALID_SOURCE_RESPONSE_ROOT_CAUSE=NOT_PROVEN
+HML_DEPLOY=NOT_RUN
+SCHEDULER_PIN_UPDATE=NOT_RUN
+DAILY6_OPERATIONAL_AUTH_EXPIRY=EXPIRED (last verified expiry 2026-09-25T17:22:29Z)
 CURRENT_SEQUENCE_PROVIDER_CALLS=0
 CURRENT_SEQUENCE_GMAIL_CALLS=0
 CURRENT_SEQUENCE_REAL_EMAILS_SENT=0
 WHATSAPP_AUTOMATION=false
 
-NEXT_GATE=run PR_370 exact-head CI after this state update; then mark Ready and merge by exact SHA only while all review/CI gates remain PASS; afterward run merged-SHA CI, validate migration/deploy in HML, and reconcile scheduler pin before any controlled discovery
+NEXT_GATE=commit-and-push-this-ready-state-reconciliation; await CI and smoke on the exact resulting PR_371 head; merge protected only after exact-head checks remain green; then stop before migration/deploy until Supabase migration-registry, backup identity, restore rehearsal, runtime grants, and rollback gates are proven
 REAL_OUTREACH=BLOCKED
 DAILY6_READY=NOT_PROVEN
 ```

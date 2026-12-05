@@ -12,6 +12,7 @@ const syntheticSecrets = [
   'synthetic-binding-key-0000000000000000000000000000',
   'synthetic-fingerprint-key-0000000000000000000000000',
 ];
+const canRunPowerShell = process.platform === 'win32' && existsSync(EXPECTED_WORKING_DIRECTORY);
 
 describe('operator WhatsApp session launcher', () => {
   it('uses process-scoped environment variables and clears BSTR memory', () => {
@@ -43,7 +44,7 @@ describe('operator WhatsApp session launcher', () => {
     expect(sessionScript).not.toContain('graph.facebook');
   });
 
-  it.runIf(process.platform === 'win32' && existsSync(EXPECTED_WORKING_DIRECTORY))(
+  it.runIf(canRunPowerShell)(
     'runs the synthetic test mode without starting the console',
     () => {
       const result = spawnSync(

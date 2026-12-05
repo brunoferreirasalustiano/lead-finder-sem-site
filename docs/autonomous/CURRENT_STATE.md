@@ -1,6 +1,63 @@
 # Lead Finder Brasil — Current Autonomous State
 
-Last reconciled: 2026-08-13T03:14Z.
+Last reconciled: 2026-12-05T22:31Z.
+
+## Current reconciliation — 2026-12-05
+
+This block is the authoritative current state. The sections below are a preserved historical snapshot from 2026-08-13 and must not be treated as current evidence.
+
+```text
+REPO=brunoferreirasalustiano/lead-finder-sem-site
+MAIN_SHA=38c6fa35130597d156309c2a08b9dc379e811c27
+HML_BRANCH=hml/render-supabase-plan-b
+HML_SHA=258ea72215ac6d27993875aee2bff8fa06a24a78
+SCHEDULER_EXPECTED_OPERATIONAL_SHA=5dcd58f33d47768259e95e5c289e2e1a8a72697d
+HML_SCHEDULER_PIN_MATCH=FAIL
+
+RENDER_SERVICE=lead-finder-api-hml
+RENDER_SERVICE_ID=srv-d9fbpp6rnols73bko9f0
+RENDER_WORKSPACE=Bruno's workspace (tea-d72o44oule4c73cut1l0)
+RENDER_PLAN=free
+RENDER_AUTO_DEPLOY=off
+RENDER_LIVE_SHA=163b6aae13d749387c6834da100b1d149b7c01b6
+RENDER_DEPLOY_ID=dep-db4esnrtqb8s73f1t710
+RENDER_HEALTH=HTTP_000 (latest read-only GET /health timed out after 20s)
+RENDER_READINESS=PASS (one read-only GET /health/ready returned 200 immediately after the timeout)
+RENDER_COLD_START_ROOT_CAUSE=NOT_PROVEN (no correlated event/log evidence)
+
+PR_370=MERGED
+PR_370_HEAD=ecc4286a8541f896b2f3ee741eeee10c4036963a
+PR_370_MERGE_SHA=258ea72215ac6d27993875aee2bff8fa06a24a78
+PR_370_EXACT_HEAD_CI_RUN=47575696243
+PR_370_POSTMERGE_CI_RUN=47576214442
+PR_370_POSTMERGE_CI=PASS
+PR_370_INDEPENDENT_REVIEW=PASS_NO_VALID_P0_P1_P2
+PR_371=OPEN_DRAFT
+PR_371_REMOTE_HEAD=17116f7c51fbf49c0be74a36f5b17c1f8328d976
+PR_371_EXACT_HEAD_CI_RUN=47554271404 (PASS on pre-sync SHA)
+PR_371_LOCAL_SYNC=MERGE_RESOLVED_AND_VALIDATED_NOT_COMMITTED_OR_PUSHED
+PR_371_LOCAL_VALIDATION=TYPECHECK_PASS_LINT_PASS_FOCUSED_TESTS_8_PASS_1_WINDOWS_FIXTURE_SKIPPED
+PR_371_INDEPENDENT_REVIEW=PASS_NO_VALID_P0_P1_P2_ON_LOCAL_SYNC
+PR_WORKFLOW_OVERLAP=both touched PostgreSQL integration setup in ci.yml; PR_371 now includes the merged HML base and needs fresh exact-head CI
+
+MIGRATION_0075=IN_MERGED_HML_SOURCE_NOT_APPLIED_OR_HOST_VERIFIED
+HOSTED_SUPABASE_MIGRATION_REGISTRY=NOT_RECHECKED (Supabase connector/access unavailable in this sequence)
+BACKUP_RESTORE_GATE=NOT_PROVEN
+HISTORICAL_INVALID_SOURCE_RESPONSE_ROOT_CAUSE=NOT_PROVEN
+HML_DEPLOY=NOT_RUN
+SCHEDULER_PIN_UPDATE=NOT_RUN
+DAILY6_OPERATIONAL_AUTH_EXPIRY=EXPIRED (last verified expiry 2026-09-25T17:22:29Z)
+CURRENT_SEQUENCE_PROVIDER_CALLS=0
+CURRENT_SEQUENCE_GMAIL_CALLS=0
+CURRENT_SEQUENCE_REAL_EMAILS_SENT=0
+WHATSAPP_AUTOMATION=false
+
+NEXT_GATE=commit-and-push-the-resolved-PR_371-sync-merge-without-force-push; run fresh exact-head CI and review; merge only if all required gates pass; then stop before migration/deploy until Supabase migration-registry, backup identity, restore rehearsal, runtime grants, and rollback gates are proven
+REAL_OUTREACH=BLOCKED
+DAILY6_READY=NOT_PROVEN
+```
+
+## Historical snapshot — 2026-08-13
 
 This file is the resume point after model capacity errors, disconnects, context compaction or agent handoff. Current external state always wins over this file; update this file after every completed gate.
 

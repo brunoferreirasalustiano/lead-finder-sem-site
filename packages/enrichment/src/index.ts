@@ -1,6 +1,29 @@
 import { isIP } from 'node:net';
 import { z } from 'zod';
 import type { NormalizedLead } from '@lead-finder/shared';
+import {
+  sanitizeSourceFailureDiagnostic,
+  sourceFailureDiagnosticInputSchema,
+  type SourceFailureDiagnostic,
+  type SourceFailureDiagnosticInput,
+  type SourceFailureReason,
+  type SourceFailureStage,
+} from '@lead-finder/shared';
+
+export {
+  sanitizeSourceFailureDiagnostic,
+  sourceFailureDiagnosticSchema,
+  sourceFailureProviders,
+  sourceFailureReasons,
+  sourceFailureStages,
+} from '@lead-finder/shared';
+export type {
+  SourceFailureDiagnostic,
+  SourceFailureDiagnosticInput,
+  SourceFailureProvider,
+  SourceFailureReason,
+  SourceFailureStage,
+} from '@lead-finder/shared';
 
 export const websiteStatuses = [
   'UNKNOWN',
@@ -101,27 +124,15 @@ export type ProviderCallAccountingEntry = {
   retryAfterSeconds?: number;
 };
 
-export const sourceFailureReasons = [
-  'HTTP_CLIENT_ERROR',
-  'HTTP_SERVER_ERROR',
-  'INVALID_JSON',
-  'INVALID_SCHEMA',
-  'IDENTIFIER_MISMATCH',
-  'RATE_LIMITED',
-  'REQUEST_TIMEOUT',
-  'NETWORK_ERROR',
-  'UNKNOWN',
-] as const;
-export type SourceFailureReason = (typeof sourceFailureReasons)[number];
-
-export const sourceFailureDiagnosticSchema = z.object({
-  reason: z.enum(sourceFailureReasons),
-  httpStatus: z.number().int().min(100).max(599).optional(),
-}).strict();
-export type SourceFailureDiagnostic = z.infer<typeof sourceFailureDiagnosticSchema>;
-
-export const classifyTransportFailure = (error: unknown): SourceFailureDiagnostic => ({
-  reason: error instanceof Error && error.name === 'AbortError' ? 'REQUEST_TIMEOUT' : 'NETWORK_ERROR',
+export const classifyTransportFailure = (
+  error: unknown,
+  failureStage: SourceFailureStage,
+): SourceFailureDiagnosticInput => ({
+  failureStage,
+  failureReason: error instanceof Error && ['AbortError', 'TimeoutError'].includes(error.name)
+    ? 'TIMEOUT'
+    : 'NETWORK_ERROR',
+  retryable: true,
 });
 
 const isJsonSyntaxError = (error: unknown): boolean => error instanceof SyntaxError;
@@ -160,6 +171,9 @@ export class EnrichmentError extends Error {
   readonly provider?: ProviderCallProvider;
   readonly reason?: SourceFailureReason;
   readonly httpStatus?: number;
+  readonly failureStage: SourceFailureStage;
+  readonly retryable: boolean;
+  readonly diagnostic: SourceFailureDiagnostic;
 
   constructor(
     message: string,
@@ -175,22 +189,27 @@ export class EnrichmentError extends Error {
       | 'INVALID_SOURCE_RESPONSE',
     retryAfterSeconds?: number,
     provider?: ProviderCallProvider,
-    diagnostic?: SourceFailureDiagnostic,
+    diagnostic?: SourceFailureDiagnosticInput,
   ) {
     super(message);
     if (retryAfterSeconds !== undefined && Number.isFinite(retryAfterSeconds) && retryAfterSeconds >= 0) {
       this.retryAfterSeconds = retryAfterSeconds;
     }
     if (provider !== undefined) this.provider = provider;
-    const parsedDiagnostic = sourceFailureDiagnosticSchema.safeParse(diagnostic);
-    if (parsedDiagnostic.success) {
-      this.reason = parsedDiagnostic.data.reason;
-      if (parsedDiagnostic.data.httpStatus !== undefined) {
-        this.httpStatus = parsedDiagnostic.data.httpStatus;
-      }
-    } else if (diagnostic !== undefined) {
-      this.reason = 'UNKNOWN';
-    }
+    const parsedDiagnostic = sourceFailureDiagnosticInputSchema.safeParse(diagnostic);
+    const fallback = {
+      provider: provider ?? 'UNKNOWN' as const,
+      failureStage: 'UNKNOWN' as const,
+      failureReason: 'UNKNOWN' as const,
+      retryable: false,
+    };
+    this.diagnostic = parsedDiagnostic.success
+      ? sanitizeSourceFailureDiagnostic({ provider: provider ?? 'UNKNOWN', ...parsedDiagnostic.data })
+      : fallback;
+    this.reason = this.diagnostic.failureReason;
+    this.failureStage = this.diagnostic.failureStage;
+    this.retryable = this.diagnostic.retryable;
+    if (this.diagnostic.httpStatus !== undefined) this.httpStatus = this.diagnostic.httpStatus;
   }
 }
 
@@ -271,14 +290,14 @@ export class HttpBusinessEnrichmentProvider implements BusinessContactEnrichment
           if (response.status === 429) {
             const retryAfterSeconds = parseRetryAfterSeconds(response.headers.get('retry-after'));
             recordResult({ provider: 'ENRICHMENT_HTTP', outcome: 'RATE_LIMITED_429', ...(retryAfterSeconds === undefined ? {} : { retryAfterSeconds }) });
-            throw new EnrichmentError('Enrichment provider rate limit reached', 'SOURCE_RATE_LIMITED', retryAfterSeconds, 'ENRICHMENT_HTTP', { reason: 'RATE_LIMITED', httpStatus: 429 });
+            throw new EnrichmentError('Enrichment provider rate limit reached', 'SOURCE_RATE_LIMITED', retryAfterSeconds, 'ENRICHMENT_HTTP', { failureStage: 'ENRICHMENT_REQUEST', failureReason: 'RATE_LIMITED', httpStatus: 429, retryable: true });
           }
           if (response.status < 500 || response.status > 599) {
             recordResult({ provider: 'ENRICHMENT_HTTP', outcome: 'FAILED' });
-            throw new EnrichmentError(`Enrichment provider responded with ${response.status}`, 'INVALID_SOURCE_RESPONSE', undefined, 'ENRICHMENT_HTTP', { reason: 'HTTP_CLIENT_ERROR', httpStatus: response.status });
+            throw new EnrichmentError(`Enrichment provider responded with ${response.status}`, 'INVALID_SOURCE_RESPONSE', undefined, 'ENRICHMENT_HTTP', { failureStage: 'ENRICHMENT_REQUEST', failureReason: 'HTTP_STATUS_UNEXPECTED', httpStatus: response.status, retryable: false });
           }
           recordResult({ provider: 'ENRICHMENT_HTTP', outcome: 'FAILED' });
-          lastError = new EnrichmentError(`Enrichment provider responded with ${response.status}`, 'SOURCE_TEMPORARILY_UNAVAILABLE', undefined, 'ENRICHMENT_HTTP', { reason: 'HTTP_SERVER_ERROR', httpStatus: response.status });
+          lastError = new EnrichmentError(`Enrichment provider responded with ${response.status}`, 'SOURCE_TEMPORARILY_UNAVAILABLE', undefined, 'ENRICHMENT_HTTP', { failureStage: 'ENRICHMENT_REQUEST', failureReason: 'HTTP_STATUS_UNEXPECTED', httpStatus: response.status, retryable: true });
         } else {
           let payload: unknown;
           try {
@@ -286,12 +305,12 @@ export class HttpBusinessEnrichmentProvider implements BusinessContactEnrichment
           } catch (error) {
             if (!isJsonSyntaxError(error)) throw error;
             recordResult({ provider: 'ENRICHMENT_HTTP', outcome: 'FAILED' });
-            throw new EnrichmentError('Enrichment provider response is not valid JSON', 'INVALID_SOURCE_RESPONSE', undefined, 'ENRICHMENT_HTTP', { reason: 'INVALID_JSON', httpStatus: response.status });
+            throw new EnrichmentError('Enrichment provider response is not valid JSON', 'INVALID_SOURCE_RESPONSE', undefined, 'ENRICHMENT_HTTP', { failureStage: 'ENRICHMENT_RESPONSE', failureReason: 'INVALID_JSON', httpStatus: response.status, retryable: false });
           }
           const parsed = businessEnrichmentResultSchema.safeParse(payload);
           if (!parsed.success) {
             recordResult({ provider: 'ENRICHMENT_HTTP', outcome: 'FAILED' });
-            throw new EnrichmentError('Enrichment provider response is invalid', 'INVALID_SOURCE_RESPONSE', undefined, 'ENRICHMENT_HTTP', { reason: 'INVALID_SCHEMA', httpStatus: response.status });
+            throw new EnrichmentError('Enrichment provider response is invalid', 'INVALID_SOURCE_RESPONSE', undefined, 'ENRICHMENT_HTTP', { failureStage: 'ENRICHMENT_RESPONSE', failureReason: 'SCHEMA_MISMATCH', httpStatus: response.status, retryable: false });
           }
           recordResult({ provider: 'ENRICHMENT_HTTP', outcome: 'SUCCESS' });
           return parsed.data;
@@ -307,7 +326,7 @@ export class HttpBusinessEnrichmentProvider implements BusinessContactEnrichment
     }
     throw lastError instanceof EnrichmentError
       ? lastError
-      : new EnrichmentError('Enrichment provider is temporarily unavailable', 'SOURCE_TEMPORARILY_UNAVAILABLE', undefined, 'ENRICHMENT_HTTP', classifyTransportFailure(lastError));
+      : new EnrichmentError('Enrichment provider is temporarily unavailable', 'SOURCE_TEMPORARILY_UNAVAILABLE', undefined, 'ENRICHMENT_HTTP', classifyTransportFailure(lastError, 'ENRICHMENT_REQUEST'));
   }
 }
 

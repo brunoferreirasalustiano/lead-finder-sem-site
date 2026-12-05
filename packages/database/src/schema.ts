@@ -19,6 +19,7 @@ import {
 import { sql } from 'drizzle-orm';
 import { leadStatuses, qualificationStatuses } from '@lead-finder/shared';
 import { crmPriorities, crmStages, taskStatuses } from '@lead-finder/shared';
+import type { SourceFailureProvider, SourceFailureReason, SourceFailureStage } from '@lead-finder/shared';
 export const leadStatusEnum = pgEnum('lead_status', leadStatuses);
 export const qualificationStatusEnum = pgEnum('qualification_status', qualificationStatuses);
 export const crmStageEnum = pgEnum('crm_stage', crmStages);
@@ -80,6 +81,11 @@ export const collectionJobs = pgTable('collection_jobs', {
   payload: jsonb('payload').notNull(),
   status: text('status').notNull().default('PENDING'),
   error: text('error'),
+  failureProvider: text('failure_provider').$type<SourceFailureProvider>(),
+  failureStage: text('failure_stage').$type<SourceFailureStage>(),
+  failureReason: text('failure_reason').$type<SourceFailureReason>(),
+  failureHttpStatus: integer('failure_http_status'),
+  failureRetryable: boolean('failure_retryable'),
   leaseToken: uuid('lease_token'),
   leaseExpiresAt: timestamp('lease_expires_at', { withTimezone: true }),
   attemptCount: integer('attempt_count').notNull().default(0),

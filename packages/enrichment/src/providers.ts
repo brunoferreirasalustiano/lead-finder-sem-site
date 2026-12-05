@@ -218,7 +218,16 @@ const buildQueries = (lead: NormalizedLead): string[] => {
 const emailPattern = /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/giu;
 const cnpjPattern = /(?<![A-Z0-9])(?:[A-Z0-9]{12}\d{2}|[A-Z0-9]{2}[.\s][A-Z0-9]{3}[.\s][A-Z0-9]{3}[/\s][A-Z0-9]{4}[-\s]\d{2})(?![A-Z0-9])/giu;
 
-type TavilyResult = { url?: unknown; title?: unknown; content?: unknown; published_date?: unknown };
+const tavilyResultSchema = z.object({
+  url: z.string().trim().min(1),
+  title: z.string().nullable().optional(),
+  content: z.string().nullable().optional(),
+  published_date: z.string().nullable().optional(),
+}).passthrough();
+const tavilyResponseSchema = z.object({
+  results: z.array(tavilyResultSchema),
+}).passthrough();
+type TavilyResult = z.infer<typeof tavilyResultSchema>;
 
 export class TavilyBusinessSearchProvider implements WebSearchEvidenceProvider {
   readonly name = 'tavily-business-search';
@@ -318,30 +327,45 @@ export class TavilyBusinessSearchProvider implements WebSearchEvidenceProvider {
         if (response.status === 429) {
           const retryAfterSeconds = parseRetryAfterSeconds(response.headers.get('retry-after'));
           recordResult({ provider: 'TAVILY', outcome: 'RATE_LIMITED_429', ...(retryAfterSeconds === undefined ? {} : { retryAfterSeconds }) });
-          throw new EnrichmentError('Tavily rate limit reached', 'TAVILY_RATE_LIMITED', retryAfterSeconds, 'TAVILY', { reason: 'RATE_LIMITED', httpStatus: 429 });
+          throw new EnrichmentError('Tavily rate limit reached', 'TAVILY_RATE_LIMITED', retryAfterSeconds, 'TAVILY', { failureStage: 'SEARCH_REQUEST', failureReason: 'RATE_LIMITED', httpStatus: 429, retryable: true });
         }
         if (response.status >= 500 && response.status <= 599) {
           recordResult({ provider: 'TAVILY', outcome: 'FAILED' });
-          throw new EnrichmentError(`Tavily responded with ${response.status}`, 'SOURCE_TEMPORARILY_UNAVAILABLE', undefined, 'TAVILY', { reason: 'HTTP_SERVER_ERROR', httpStatus: response.status });
+          throw new EnrichmentError(`Tavily responded with ${response.status}`, 'SOURCE_TEMPORARILY_UNAVAILABLE', undefined, 'TAVILY', { failureStage: 'SEARCH_REQUEST', failureReason: 'HTTP_STATUS_UNEXPECTED', httpStatus: response.status, retryable: true });
         }
         if (!response.ok) {
           recordResult({ provider: 'TAVILY', outcome: 'FAILED' });
-          throw new EnrichmentError(`Tavily responded with ${response.status}`, 'INVALID_SOURCE_RESPONSE', undefined, 'TAVILY', { reason: 'HTTP_CLIENT_ERROR', httpStatus: response.status });
+          throw new EnrichmentError(`Tavily responded with ${response.status}`, 'INVALID_SOURCE_RESPONSE', undefined, 'TAVILY', { failureStage: 'SEARCH_REQUEST', failureReason: 'HTTP_STATUS_UNEXPECTED', httpStatus: response.status, retryable: false });
         }
-        let payload: { results?: unknown };
+        let payload: unknown;
         try {
-          payload = await response.json() as { results?: unknown };
+          payload = await response.json();
         } catch (error) {
           if (!isJsonSyntaxError(error)) throw error;
           recordResult({ provider: 'TAVILY', outcome: 'FAILED' });
-          throw new EnrichmentError('Tavily response is not valid JSON', 'INVALID_SOURCE_RESPONSE', undefined, 'TAVILY', { reason: 'INVALID_JSON', httpStatus: response.status });
+          throw new EnrichmentError('Tavily response is not valid JSON', 'INVALID_SOURCE_RESPONSE', undefined, 'TAVILY', { failureStage: 'SEARCH_RESPONSE', failureReason: 'INVALID_JSON', httpStatus: response.status, retryable: false });
         }
-        if (!Array.isArray(payload.results)) {
+        const parsed = tavilyResponseSchema.safeParse(payload);
+        if (!parsed.success) {
+          const root = payload && typeof payload === 'object' && !Array.isArray(payload)
+            ? payload as Record<string, unknown>
+            : undefined;
+          const missingRequiredField = root === undefined
+            || !Object.prototype.hasOwnProperty.call(root, 'results')
+            || (Array.isArray(root['results']) && root['results'].some((result) => (
+              !result || typeof result !== 'object' || Array.isArray(result)
+              || !Object.prototype.hasOwnProperty.call(result, 'url')
+            )));
           recordResult({ provider: 'TAVILY', outcome: 'FAILED' });
-          throw new EnrichmentError('Tavily response is malformed', 'INVALID_SOURCE_RESPONSE', undefined, 'TAVILY', { reason: 'INVALID_SCHEMA', httpStatus: response.status });
+          throw new EnrichmentError('Tavily response is malformed', 'INVALID_SOURCE_RESPONSE', undefined, 'TAVILY', {
+            failureStage: 'SEARCH_RESPONSE',
+            failureReason: missingRequiredField ? 'REQUIRED_FIELD_MISSING' : 'SCHEMA_MISMATCH',
+            httpStatus: response.status,
+            retryable: false,
+          });
         }
         recordResult({ provider: 'TAVILY', outcome: 'SUCCESS' });
-        return payload.results as TavilyResult[];
+        return parsed.data.results;
       } catch (error) {
         if (!resultRecorded) recordResult({ provider: 'TAVILY', outcome: 'FAILED' });
         lastError = error;
@@ -359,7 +383,7 @@ export class TavilyBusinessSearchProvider implements WebSearchEvidenceProvider {
       }
       if (attempt < maxRetries) await this.sleepFn(Math.min(500 * 2 ** attempt, 4_000));
     }
-    throw lastError instanceof EnrichmentError ? lastError : new EnrichmentError('Tavily is temporarily unavailable', 'SOURCE_TEMPORARILY_UNAVAILABLE', undefined, 'TAVILY', classifyTransportFailure(lastError));
+    throw lastError instanceof EnrichmentError ? lastError : new EnrichmentError('Tavily is temporarily unavailable', 'SOURCE_TEMPORARILY_UNAVAILABLE', undefined, 'TAVILY', classifyTransportFailure(lastError, 'SEARCH_REQUEST'));
   }
 }
 
@@ -391,17 +415,17 @@ const registryPayloadSchema = z.object({
 
 const parseRegistryPayload = (payload: unknown, cnpj: string, sourceLocator: string, observedAt: Date, httpStatus: number): BusinessRegistryRecord => {
   const parsed = registryPayloadSchema.safeParse(payload);
-  if (!parsed.success) throw new EnrichmentError('CNPJ.ws response is incompatible with the registry schema', 'INVALID_SOURCE_RESPONSE', undefined, 'CNPJ_WS', { reason: 'INVALID_SCHEMA', httpStatus });
+  if (!parsed.success) throw new EnrichmentError('CNPJ.ws response is incompatible with the registry schema', 'INVALID_SOURCE_RESPONSE', undefined, 'CNPJ_WS', { failureStage: 'REGISTRY_RESPONSE', failureReason: 'SCHEMA_MISMATCH', httpStatus, retryable: false });
   const root = parsed.data;
   const establishment = root.estabelecimento ?? root;
   const responseCnpj = normalizeCnpj(nestedText(establishment, 'cnpj') ?? nestedText(root, 'cnpj') ?? '');
   const businessName = nestedText(root, 'razao_social') ?? nestedText(establishment, 'razao_social') ?? '';
   const status = normalizeText(nestedText(establishment, 'situacao_cadastral') ?? nestedText(root, 'situacao_cadastral'));
   if (!isValidCnpj(responseCnpj) || responseCnpj !== cnpj) {
-    throw new EnrichmentError('CNPJ.ws returned a different company identifier', 'INVALID_SOURCE_RESPONSE', undefined, 'CNPJ_WS', { reason: 'IDENTIFIER_MISMATCH', httpStatus });
+    throw new EnrichmentError('CNPJ.ws returned a different company identifier', 'INVALID_SOURCE_RESPONSE', undefined, 'CNPJ_WS', { failureStage: 'REGISTRY_RESPONSE', failureReason: 'CNPJ_MISMATCH', httpStatus, retryable: false });
   }
   if (businessName === '' || status === '') {
-    throw new EnrichmentError('CNPJ.ws record lacks required business evidence', 'REGISTRY_CANDIDATE_REJECTED', undefined, 'CNPJ_WS');
+    throw new EnrichmentError('CNPJ.ws record lacks required business evidence', 'REGISTRY_CANDIDATE_REJECTED', undefined, 'CNPJ_WS', { failureStage: 'REGISTRY_RESPONSE', failureReason: 'REQUIRED_FIELD_MISSING', httpStatus, retryable: false });
   }
   const address = [
     nestedText(establishment, 'tipo_logradouro'), nestedText(establishment, 'logradouro'), nestedText(establishment, 'numero'),
@@ -470,23 +494,23 @@ export class CnpjWsBusinessRegistryProvider implements BusinessRegistryProvider 
         if (response.status === 429) {
           const retryAfterSeconds = parseRetryAfterSeconds(response.headers.get('retry-after'));
           recordResult({ provider: 'CNPJ_WS', outcome: 'RATE_LIMITED_429', ...(retryAfterSeconds === undefined ? {} : { retryAfterSeconds }) });
-          throw new EnrichmentError('CNPJ.ws rate limit reached', 'CNPJ_WS_RATE_LIMITED', retryAfterSeconds, 'CNPJ_WS', { reason: 'RATE_LIMITED', httpStatus: 429 });
+          throw new EnrichmentError('CNPJ.ws rate limit reached', 'CNPJ_WS_RATE_LIMITED', retryAfterSeconds, 'CNPJ_WS', { failureStage: 'REGISTRY_REQUEST', failureReason: 'RATE_LIMITED', httpStatus: 429, retryable: true });
         }
         if (response.status === 404) {
           recordResult({ provider: 'CNPJ_WS', outcome: 'FAILED' });
-          throw new EnrichmentError('CNPJ.ws record was not found', 'REGISTRY_NOT_FOUND', undefined, 'CNPJ_WS', { reason: 'HTTP_CLIENT_ERROR', httpStatus: 404 });
+          throw new EnrichmentError('CNPJ.ws record was not found', 'REGISTRY_NOT_FOUND', undefined, 'CNPJ_WS', { failureStage: 'REGISTRY_RESPONSE', failureReason: 'EMPTY_RESULT', httpStatus: 404, retryable: false });
         }
         if (response.status === 400) {
           recordResult({ provider: 'CNPJ_WS', outcome: 'FAILED' });
-          throw new EnrichmentError('CNPJ.ws rejected the registry candidate', 'REGISTRY_CANDIDATE_REJECTED', undefined, 'CNPJ_WS', { reason: 'HTTP_CLIENT_ERROR', httpStatus: 400 });
+          throw new EnrichmentError('CNPJ.ws rejected the registry candidate', 'REGISTRY_CANDIDATE_REJECTED', undefined, 'CNPJ_WS', { failureStage: 'REGISTRY_RESPONSE', failureReason: 'HTTP_STATUS_UNEXPECTED', httpStatus: 400, retryable: false });
         }
         if (response.status >= 500 && response.status <= 599) {
           recordResult({ provider: 'CNPJ_WS', outcome: 'FAILED' });
-          throw new EnrichmentError(`CNPJ.ws responded with ${response.status}`, 'SOURCE_TEMPORARILY_UNAVAILABLE', undefined, 'CNPJ_WS', { reason: 'HTTP_SERVER_ERROR', httpStatus: response.status });
+          throw new EnrichmentError(`CNPJ.ws responded with ${response.status}`, 'SOURCE_TEMPORARILY_UNAVAILABLE', undefined, 'CNPJ_WS', { failureStage: 'REGISTRY_REQUEST', failureReason: 'HTTP_STATUS_UNEXPECTED', httpStatus: response.status, retryable: true });
         }
         if (!response.ok) {
           recordResult({ provider: 'CNPJ_WS', outcome: 'FAILED' });
-          throw new EnrichmentError(`CNPJ.ws responded with ${response.status}`, 'INVALID_SOURCE_RESPONSE', undefined, 'CNPJ_WS', { reason: 'HTTP_CLIENT_ERROR', httpStatus: response.status });
+          throw new EnrichmentError(`CNPJ.ws responded with ${response.status}`, 'INVALID_SOURCE_RESPONSE', undefined, 'CNPJ_WS', { failureStage: 'REGISTRY_REQUEST', failureReason: 'HTTP_STATUS_UNEXPECTED', httpStatus: response.status, retryable: false });
         }
         let payload: unknown;
         try {
@@ -494,12 +518,12 @@ export class CnpjWsBusinessRegistryProvider implements BusinessRegistryProvider 
         } catch (error) {
           if (!isJsonSyntaxError(error)) throw error;
           recordResult({ provider: 'CNPJ_WS', outcome: 'FAILED' });
-          throw new EnrichmentError('CNPJ.ws response is not valid JSON', 'INVALID_SOURCE_RESPONSE', undefined, 'CNPJ_WS', { reason: 'INVALID_JSON', httpStatus: response.status });
+          throw new EnrichmentError('CNPJ.ws response is not valid JSON', 'INVALID_SOURCE_RESPONSE', undefined, 'CNPJ_WS', { failureStage: 'REGISTRY_RESPONSE', failureReason: 'INVALID_JSON', httpStatus: response.status, retryable: false });
         }
         const record = parseRegistryPayload(payload, cnpj, locator, this.now(), response.status);
         if (record.cnpj !== cnpj) {
           recordResult({ provider: 'CNPJ_WS', outcome: 'FAILED' });
-          throw new EnrichmentError('CNPJ.ws returned a different company identifier', 'INVALID_SOURCE_RESPONSE', undefined, 'CNPJ_WS', { reason: 'IDENTIFIER_MISMATCH', httpStatus: response.status });
+          throw new EnrichmentError('CNPJ.ws returned a different company identifier', 'INVALID_SOURCE_RESPONSE', undefined, 'CNPJ_WS', { failureStage: 'REGISTRY_RESPONSE', failureReason: 'CNPJ_MISMATCH', httpStatus: response.status, retryable: false });
         }
         recordResult({ provider: 'CNPJ_WS', outcome: 'SUCCESS' });
         return record;
@@ -512,7 +536,7 @@ export class CnpjWsBusinessRegistryProvider implements BusinessRegistryProvider 
       }
       if (attempt < maxRetries) await this.sleepFn(Math.min(500 * 2 ** attempt, 4_000));
     }
-    throw lastError instanceof EnrichmentError ? lastError : new EnrichmentError('CNPJ.ws is temporarily unavailable', 'SOURCE_TEMPORARILY_UNAVAILABLE', undefined, 'CNPJ_WS', classifyTransportFailure(lastError));
+    throw lastError instanceof EnrichmentError ? lastError : new EnrichmentError('CNPJ.ws is temporarily unavailable', 'SOURCE_TEMPORARILY_UNAVAILABLE', undefined, 'CNPJ_WS', classifyTransportFailure(lastError, 'REGISTRY_REQUEST'));
   }
 }
 

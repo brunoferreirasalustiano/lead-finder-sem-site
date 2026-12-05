@@ -27,6 +27,20 @@ const record: BusinessRegistryRecord = {
   activity: 'Cabeleireiros', sourceLocator: 'https://publica.cnpj.ws/cnpj/12345678000195', observedAt: new Date('2026-08-01T00:00:00Z'),
 };
 
+// Sanitized expected CNPJ.ws response contract; the historical failing body was not retained.
+const nestedCnpjWsFixture = {
+  cnpj_raiz: '12345678',
+  razao_social: 'Empresa Exemplo LTDA',
+  estabelecimento: {
+    cnpj: '12345678000195',
+    nome_fantasia: 'Empresa Exemplo',
+    situacao_cadastral: 'ATIVA',
+    data_situacao_cadastral: '2024-01-01',
+    cidade: { nome: 'Campinas' },
+    estado: { sigla: 'SP' },
+  },
+};
+
 const searchEvidence: SearchEvidence = {
   plannedQueryCount: 6, queryCount: 6, resultCount: 6, sourceLocator: 'https://instagram.com/allbeauty',
   publicResultLocators: ['https://instagram.com/allbeauty'], officialSiteFound: false, officialSiteLocators: [],
@@ -83,8 +97,37 @@ describe('Tavily adapter', () => {
       fetchFn: vi.fn().mockResolvedValue(new Response(JSON.stringify({ results: 'private-provider-payload' }), { status: 200 })),
     });
     await expect(invalidSchema.search({ lead })).rejects.toMatchObject({
-      code: 'INVALID_SOURCE_RESPONSE', provider: 'TAVILY', reason: 'INVALID_SCHEMA', httpStatus: 200,
+      code: 'INVALID_SOURCE_RESPONSE', provider: 'TAVILY', reason: 'SCHEMA_MISMATCH', httpStatus: 200,
+      failureStage: 'SEARCH_RESPONSE', retryable: false,
     });
+
+    const missingResults = new TavilyBusinessSearchProvider({
+      apiKey: 'test', timeoutMs: 50, maxQueries: 1,
+      fetchFn: vi.fn().mockResolvedValue(new Response(JSON.stringify({ data: [] }), { status: 200 })),
+    });
+    await expect(missingResults.search({ lead })).rejects.toMatchObject({
+      code: 'INVALID_SOURCE_RESPONSE', provider: 'TAVILY', reason: 'REQUIRED_FIELD_MISSING', httpStatus: 200,
+      failureStage: 'SEARCH_RESPONSE', retryable: false,
+    });
+
+    for (const malformedResults of [null, { results: [null] }, { results: [{ url: 123 }] }]) {
+      const malformedItem = new TavilyBusinessSearchProvider({
+        apiKey: 'test', timeoutMs: 50, maxQueries: 1,
+        fetchFn: vi.fn().mockResolvedValue(new Response(JSON.stringify(malformedResults), { status: 200 })),
+      });
+      await expect(malformedItem.search({ lead })).rejects.toMatchObject({
+        code: 'INVALID_SOURCE_RESPONSE', provider: 'TAVILY', httpStatus: 200,
+        failureStage: 'SEARCH_RESPONSE', retryable: false,
+      });
+    }
+  });
+
+  it('reports an empty Tavily result list as a valid empty result, not a malformed response', async () => {
+    const provider = new TavilyBusinessSearchProvider({
+      apiKey: 'test', timeoutMs: 50, maxQueries: 1,
+      fetchFn: vi.fn().mockResolvedValue(new Response(JSON.stringify({ results: [] }), { status: 200 })),
+    });
+    await expect(provider.search({ lead })).resolves.toMatchObject({ resultCount: 0, cnpjCandidates: [] });
   });
 
   it('classifies Tavily HTTP and transport failures with closed diagnostics', async () => {
@@ -93,7 +136,7 @@ describe('Tavily adapter', () => {
       fetchFn: vi.fn().mockResolvedValue(new Response('', { status: 401 })),
     });
     await expect(unauthorized.search({ lead })).rejects.toMatchObject({
-      reason: 'HTTP_CLIENT_ERROR', httpStatus: 401,
+      reason: 'HTTP_STATUS_UNEXPECTED', failureStage: 'SEARCH_REQUEST', httpStatus: 401, retryable: false,
     });
 
     const unavailable = new TavilyBusinessSearchProvider({
@@ -101,7 +144,7 @@ describe('Tavily adapter', () => {
       fetchFn: vi.fn().mockResolvedValue(new Response('', { status: 500 })),
     });
     await expect(unavailable.search({ lead })).rejects.toMatchObject({
-      reason: 'HTTP_SERVER_ERROR', httpStatus: 500,
+      reason: 'HTTP_STATUS_UNEXPECTED', failureStage: 'SEARCH_REQUEST', httpStatus: 500, retryable: true,
     });
 
     const networkFailure = new TavilyBusinessSearchProvider({
@@ -109,7 +152,7 @@ describe('Tavily adapter', () => {
       fetchFn: vi.fn().mockRejectedValue(new TypeError('private network details')),
     });
     await expect(networkFailure.search({ lead })).rejects.toMatchObject({
-      code: 'SOURCE_TEMPORARILY_UNAVAILABLE', reason: 'NETWORK_ERROR',
+      code: 'SOURCE_TEMPORARILY_UNAVAILABLE', reason: 'NETWORK_ERROR', failureStage: 'SEARCH_REQUEST', retryable: true,
     });
 
     const bodyTimeoutResponse = new Response('', { status: 200 });
@@ -121,7 +164,7 @@ describe('Tavily adapter', () => {
       fetchFn: vi.fn().mockResolvedValue(bodyTimeoutResponse),
     });
     await expect(bodyTimeout.search({ lead })).rejects.toMatchObject({
-      code: 'SOURCE_TEMPORARILY_UNAVAILABLE', reason: 'REQUEST_TIMEOUT',
+      code: 'SOURCE_TEMPORARILY_UNAVAILABLE', reason: 'TIMEOUT', failureStage: 'SEARCH_REQUEST', retryable: true,
     });
   });
 
@@ -297,7 +340,30 @@ describe('CNPJ.ws adapter and composite', () => {
       { provider: 'CNPJ_WS', attemptedCalls: 1, successfulCalls: 0, rateLimited429Calls: 1, retryAfterSeconds: 60 },
     ]));
     const missing = new CnpjWsBusinessRegistryProvider({ timeoutMs: 50, maxRpm: 60, fetchFn: vi.fn().mockResolvedValue(new Response('', { status: 404 })), sleepFn: () => Promise.resolve() });
-    await expect(missing.lookup('12345678000195')).rejects.toMatchObject({ code: 'REGISTRY_NOT_FOUND' });
+    await expect(missing.lookup('12345678000195')).rejects.toMatchObject({
+      code: 'REGISTRY_NOT_FOUND',
+      reason: 'EMPTY_RESULT',
+      failureStage: 'REGISTRY_RESPONSE',
+      httpStatus: 404,
+      retryable: false,
+    });
+  });
+
+  it('parses a sanitized nested CNPJ.ws fixture without weakening required fields', async () => {
+    const provider = new CnpjWsBusinessRegistryProvider({
+      timeoutMs: 50,
+      maxRpm: 60,
+      fetchFn: vi.fn().mockResolvedValue(new Response(JSON.stringify(nestedCnpjWsFixture), { status: 200 })),
+      sleepFn: () => Promise.resolve(),
+    });
+    await expect(provider.lookup('12345678000195')).resolves.toMatchObject({
+      cnpj: '12345678000195',
+      businessName: 'Empresa Exemplo LTDA',
+      tradeName: 'Empresa Exemplo',
+      registrationStatus: 'ACTIVE',
+      city: 'Campinas',
+      state: 'SP',
+    });
   });
 
   it('isolates candidate-specific incomplete records but fails closed for malformed provider responses', async () => {
@@ -313,7 +379,9 @@ describe('CNPJ.ws adapter and composite', () => {
       code: 'INVALID_SOURCE_RESPONSE',
       provider: 'CNPJ_WS',
       reason: 'INVALID_JSON',
+      failureStage: 'REGISTRY_RESPONSE',
       httpStatus: 200,
+      retryable: false,
     });
 
     const incompatible = new CnpjWsBusinessRegistryProvider({
@@ -321,7 +389,27 @@ describe('CNPJ.ws adapter and composite', () => {
       fetchFn: vi.fn().mockResolvedValue(new Response(JSON.stringify({ razao_social: 'ALL BEAUTY LTDA', estabelecimento: { cnpj: '12345678000195' } }), { status: 200 })),
       sleepFn: () => Promise.resolve(),
     });
-    await expect(incompatible.lookup('12345678000195')).rejects.toMatchObject({ code: 'REGISTRY_CANDIDATE_REJECTED' });
+    await expect(incompatible.lookup('12345678000195')).rejects.toMatchObject({
+      code: 'REGISTRY_CANDIDATE_REJECTED',
+      provider: 'CNPJ_WS',
+      reason: 'REQUIRED_FIELD_MISSING',
+      failureStage: 'REGISTRY_RESPONSE',
+      retryable: false,
+    });
+
+    const schemaMismatch = new CnpjWsBusinessRegistryProvider({
+      timeoutMs: 50, maxRpm: 60,
+      fetchFn: vi.fn().mockResolvedValue(new Response(JSON.stringify({ unexpected: 'sanitized-fixture' }), { status: 200 })),
+      sleepFn: () => Promise.resolve(),
+    });
+    await expect(schemaMismatch.lookup('12345678000195')).rejects.toMatchObject({
+      code: 'INVALID_SOURCE_RESPONSE',
+      provider: 'CNPJ_WS',
+      reason: 'SCHEMA_MISMATCH',
+      failureStage: 'REGISTRY_RESPONSE',
+      httpStatus: 200,
+      retryable: false,
+    });
 
     const unauthorized = new CnpjWsBusinessRegistryProvider({
       timeoutMs: 50, maxRpm: 60, fetchFn: vi.fn().mockResolvedValue(new Response('', { status: 401 })), sleepFn: () => Promise.resolve(),
@@ -329,8 +417,10 @@ describe('CNPJ.ws adapter and composite', () => {
     await expect(unauthorized.lookup('12345678000195')).rejects.toMatchObject({
       code: 'INVALID_SOURCE_RESPONSE',
       provider: 'CNPJ_WS',
-      reason: 'HTTP_CLIENT_ERROR',
+      reason: 'HTTP_STATUS_UNEXPECTED',
+      failureStage: 'REGISTRY_REQUEST',
       httpStatus: 401,
+      retryable: false,
     });
 
     const mismatch = new CnpjWsBusinessRegistryProvider({
@@ -339,7 +429,39 @@ describe('CNPJ.ws adapter and composite', () => {
       sleepFn: () => Promise.resolve(),
     });
     await expect(mismatch.lookup('12345678000195')).rejects.toMatchObject({
-      code: 'INVALID_SOURCE_RESPONSE', reason: 'IDENTIFIER_MISMATCH', httpStatus: 200,
+      code: 'INVALID_SOURCE_RESPONSE', reason: 'CNPJ_MISMATCH', failureStage: 'REGISTRY_RESPONSE', httpStatus: 200, retryable: false,
+    });
+  });
+
+  it('classifies CNPJ.ws timeout, network and retryable HTTP failures without payload data', async () => {
+    const timeout = new CnpjWsBusinessRegistryProvider({
+      timeoutMs: 50, maxRpm: 60, maxRetries: 0,
+      fetchFn: vi.fn().mockRejectedValue(Object.assign(new Error('private timeout details'), { name: 'AbortError' })),
+      sleepFn: () => Promise.resolve(),
+    });
+    await expect(timeout.lookup('12345678000195')).rejects.toMatchObject({
+      code: 'SOURCE_TEMPORARILY_UNAVAILABLE', provider: 'CNPJ_WS', reason: 'TIMEOUT',
+      failureStage: 'REGISTRY_REQUEST', retryable: true,
+    });
+
+    const network = new CnpjWsBusinessRegistryProvider({
+      timeoutMs: 50, maxRpm: 60, maxRetries: 0,
+      fetchFn: vi.fn().mockRejectedValue(new TypeError('private network details')),
+      sleepFn: () => Promise.resolve(),
+    });
+    await expect(network.lookup('12345678000195')).rejects.toMatchObject({
+      code: 'SOURCE_TEMPORARILY_UNAVAILABLE', provider: 'CNPJ_WS', reason: 'NETWORK_ERROR',
+      failureStage: 'REGISTRY_REQUEST', retryable: true,
+    });
+
+    const unavailable = new CnpjWsBusinessRegistryProvider({
+      timeoutMs: 50, maxRpm: 60, maxRetries: 0,
+      fetchFn: vi.fn().mockResolvedValue(new Response('', { status: 503 })),
+      sleepFn: () => Promise.resolve(),
+    });
+    await expect(unavailable.lookup('12345678000195')).rejects.toMatchObject({
+      code: 'SOURCE_TEMPORARILY_UNAVAILABLE', provider: 'CNPJ_WS', reason: 'HTTP_STATUS_UNEXPECTED',
+      failureStage: 'REGISTRY_REQUEST', httpStatus: 503, retryable: true,
     });
   });
 

@@ -1,6 +1,6 @@
 # Lead Finder Brasil — Current Autonomous State
 
-Last reconciled: 2026-12-05T22:40Z.
+Last reconciled: 2026-12-05T22:56Z.
 
 ## Current reconciliation — 2026-12-05
 
@@ -8,21 +8,22 @@ This block is the authoritative current state. The sections below are a preserve
 
 ```text
 REPO=brunoferreirasalustiano/lead-finder-sem-site
-MAIN_SHA=38c6fa35130597d156309c2a08b9dc379e811c27
+MAIN_SHA=38c6fa35130597d156309c2a08b9dc379e811c27 (verified 2026-12-05T22:56Z)
 HML_BRANCH=hml/render-supabase-plan-b
-HML_SHA=258ea72215ac6d27993875aee2bff8fa06a24a78
+HML_BRANCH_HEAD=b719c686db0b616fa35c35d2f16e14d8a949da1c (verified 2026-12-05T22:56Z)
+HML_RENDERED_CODE_SHA=163b6aae13d749387c6834da100b1d149b7c01b6 (last observed; not rechecked at 22:56Z)
 SCHEDULER_EXPECTED_OPERATIONAL_SHA=5dcd58f33d47768259e95e5c289e2e1a8a72697d
-HML_SCHEDULER_PIN_MATCH=FAIL
+HML_SCHEDULER_PIN_MATCH=FAIL (pin does not match current HML branch head)
 
 RENDER_SERVICE=lead-finder-api-hml
 RENDER_SERVICE_ID=srv-d9fbpp6rnols73bko9f0
 RENDER_WORKSPACE=Bruno's workspace (tea-d72o44oule4c73cut1l0)
 RENDER_PLAN=free
 RENDER_AUTO_DEPLOY=off
-RENDER_LIVE_SHA=163b6aae13d749387c6834da100b1d149b7c01b6
-RENDER_DEPLOY_ID=dep-db4esnrtqb8s73f1t710
-RENDER_HEALTH=HTTP_000 (latest read-only GET /health timed out after 20s)
-RENDER_READINESS=PASS (one read-only GET /health/ready returned 200 immediately after the timeout)
+RENDER_LIVE_SHA=163b6aae13d749387c6834da100b1d149b7c01b6 (last observed; not rechecked at 22:56Z)
+RENDER_DEPLOY_ID=dep-db4esnrtqb8s73f1t710 (last observed)
+RENDER_HEALTH=HTTP_000 (one read-only GET /health timed out after 20s; last observed)
+RENDER_READINESS=PASS (one read-only GET /health/ready returned 200 immediately after that timeout; last observed)
 RENDER_COLD_START_ROOT_CAUSE=NOT_PROVEN (no correlated event/log evidence)
 
 PR_370=MERGED
@@ -32,19 +33,21 @@ PR_370_EXACT_HEAD_CI_RUN=47575696243
 PR_370_POSTMERGE_CI_RUN=47576214442
 PR_370_POSTMERGE_CI=PASS
 PR_370_INDEPENDENT_REVIEW=PASS_NO_VALID_P0_P1_P2
-PR_371=READY_FOR_REVIEW
+PR_371=MERGED
 PR_371_PRE_SYNC_HEAD=17116f7c51fbf49c0be74a36f5b17c1f8328d976
 PR_371_SYNC_HEAD=44fca9d1736dc091c9c3cc1cb92fb30e3eb58b1b
 PR_371_SYNC_CI_RUN=47577127300 (PASS on code sync SHA 44fca9d)
 PR_371_SYNC_DEPLOYMENT_SMOKE_RUN=47577127408 (PASS on code sync SHA 44fca9d)
-PR_371_READY_HEAD=cece7bb8024234c434a50c82b7903a7e181cbf12 (state-document-only commit after validated code sync)
-PR_371_READY_CI=AWAITING_EXACT_HEAD_RESULTS
-PR_371_READY_SMOKE=IN_PROGRESS_ON_READY_HEAD
+PR_371_READY_HEAD=a3abd87947972de4be2a258096ad5036bf9ab115
+PR_371_MERGE_SHA=b719c686db0b616fa35c35d2f16e14d8a949da1c
+PR_371_READY_HEAD_CI_RUN=47577942954 (PASS; seven jobs)
+PR_371_DEPLOYMENT_SMOKE_RUN=47577942907 (PASS)
+PR_371_POSTMERGE_CI_RUN=47578496650 (PASS; six jobs succeeded, multiarch skipped on push)
 PR_371_LOCAL_VALIDATION=TYPECHECK_PASS_LINT_PASS_FOCUSED_TESTS_8_PASS_1_WINDOWS_FIXTURE_SKIPPED
 PR_371_INDEPENDENT_REVIEW=PASS_NO_VALID_P0_P1_P2_ON_SYNCHRONIZED_DIFF
 PR_WORKFLOW_OVERLAP=both touched PostgreSQL integration setup in ci.yml; PR_371 was synced to merged HML base and validated before this state-document commit
 
-MIGRATION_0075=IN_MERGED_HML_SOURCE_NOT_APPLIED_OR_HOST_VERIFIED
+MIGRATION_0075=IN_HML_BRANCH_SOURCE_NOT_APPLIED_OR_HOST_VERIFIED
 HOSTED_SUPABASE_MIGRATION_REGISTRY=NOT_RECHECKED (Supabase connector/access unavailable in this sequence)
 BACKUP_RESTORE_GATE=NOT_PROVEN
 HISTORICAL_INVALID_SOURCE_RESPONSE_ROOT_CAUSE=NOT_PROVEN
@@ -56,7 +59,8 @@ CURRENT_SEQUENCE_GMAIL_CALLS=0
 CURRENT_SEQUENCE_REAL_EMAILS_SENT=0
 WHATSAPP_AUTOMATION=false
 
-NEXT_GATE=commit-and-push-this-ready-state-reconciliation; await CI and smoke on the exact resulting PR_371 head; merge protected only after exact-head checks remain green; then stop before migration/deploy until Supabase migration-registry, backup identity, restore rehearsal, runtime grants, and rollback gates are proven
+SCHEDULER_STATE=GitHub schedule disabled; Supabase scheduler flag/settings/cron last reported active, not revalidated at 22:56Z
+NEXT_GATE=obtain authorized read-only Supabase evidence for migration registry, exact backup identity, restore rehearsal, runtime grants/RLS, and rollback path; keep migration 0075 and Render deployment blocked until G4/G5 pass; then update scheduler pin only after exact HML deployment is verified
 REAL_OUTREACH=BLOCKED
 DAILY6_READY=NOT_PROVEN
 ```

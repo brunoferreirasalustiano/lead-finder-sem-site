@@ -1008,10 +1008,13 @@ const allowedSqlFunctions = new Set([
 ]);
 
 function sqlFunctionsAreAllowlisted(query: string): boolean {
-  const functionNames = [...query.matchAll(/\b([a-z_][a-z0-9_]*)\s*\(/gi)].map((match) =>
-    (match[1] ?? '').toLowerCase(),
-  );
-  const schemaQualifiedFunction = /\b[a-z_][a-z0-9_$]*\s*\.\s*[a-z_][a-z0-9_$]*\s*\(/i.test(query);
+  const functionNames = [
+    ...query.matchAll(/(?:^|[^\p{ID_Continue}$])([_\p{ID_Start}][\p{ID_Continue}$]*)\s*\(/gu),
+  ].map((match) => (match[1] ?? '').toLowerCase());
+  const schemaQualifiedFunction =
+    /(?:^|[^\p{ID_Continue}$])[_\p{ID_Start}][\p{ID_Continue}$]*\s*\.\s*[_\p{ID_Start}][\p{ID_Continue}$]*\s*\(/u.test(
+      query,
+    );
 
   return !schemaQualifiedFunction && functionNames.every((name) => allowedSqlFunctions.has(name));
 }
@@ -1738,6 +1741,9 @@ describe('HML read-only database audit contract', () => {
     expect(sqlFunctionsAreAllowlisted('SELECT public . current_setting()')).toBe(false);
     expect(sqlFunctionsAreAllowlisted('SELECT public .\n current_setting()')).toBe(false);
     expect(sqlFunctionsAreAllowlisted('SELECT pg$ . current_setting()')).toBe(false);
+    expect(sqlFunctionsAreAllowlisted('SELECT é.current_setting()')).toBe(false);
+    expect(sqlFunctionsAreAllowlisted('SELECT evil$coalesce()')).toBe(false);
+    expect(sqlFunctionsAreAllowlisted('SELECT coalesce$evil()')).toBe(false);
     expect(isSingleReadOnlyAuditStatement('SELECT 1')).toBe(true);
     expect(isSingleReadOnlyAuditStatement('SELECT 1; DELETE FROM public.schema_migrations')).toBe(
       false,

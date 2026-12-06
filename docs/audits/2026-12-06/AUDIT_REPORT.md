@@ -33,8 +33,8 @@ Fontes: refs Git atualizadas; run 47671067070; issue #380; consulta Render do se
 - F-002/P1: migration/schema hosted não reconciliado; aplicação, grants, funções e cron Supabase continuam NOT_PROVEN.
 - F-003/P1: workflow principal ainda pode classificar batch BLOCKED como daily6_native_slot=PASS; correção local não está em PR/CI do SHA exato.
 - F-004/P1: a causa histórica de INVALID_SOURCE_RESPONSE não foi identificada empiricamente.
-- F-005/P1: correção local impede envio de aprovados após FAIL_CLOSED; ainda sem PR/CI PostgreSQL.
-- F-006/P1: correção local para em IN_PROGRESS; ainda sem integração PostgreSQL.
+- F-005/P1: correção local impede envio de aprovados após FAIL_CLOSED; PostgreSQL 16.16 descartável confirmou migration 0076 repetida e terminalização. Sem PR/CI/HML.
+- F-006/P1: correção local para em IN_PROGRESS sem retry/próximo destinatário; integração PostgreSQL local PASS. Sem PR/CI/HML.
 - F-007/P1 condicional: contrato LQI aceita blockingReasons opcional; caller de produção não localizado.
 - F-008/P2: consulta Overpass usa somente nome da cidade; UF/país e homônimos não são comprovados.
 - F-009/P2: fallback de nichos amplo sem precisão medida.
@@ -51,7 +51,7 @@ Detalhes: FINDINGS_REGISTER.md.
 | Fase | Status | Evidência/limite |
 |---|---|---|
 | A — auditoria e reconciliação | IN_PROGRESS | branches, migrations Git, PRs e falha do scheduler revalidados; Supabase/backup ainda sem prova |
-| B — correções de código | IN_PROGRESS | patch local de terminal status validado, ainda sem PR; riscos de orchestrator/LQI/geografia precisam de mudanças isoladas |
+| B — correções de código | IN_PROGRESS | patch de terminalização local validado por 81 testes Daily-6 e PostgreSQL 16.16; ainda sem PR/CI/HML; LQI/geografia continuam separados |
 | C — banco e infraestrutura | BLOCKED | sem prova hosted atual de migrations/ACL; restore controlado não executado |
 | D — validação integral | IN_PROGRESS | CI de PRs existentes e testes locais parciais; concorrência, restore e hosted smoke não executados |
 | E — recuperação operacional | BLOCKED | nenhum SHA comum aprovado; autorização comercial não renovada |

@@ -20,7 +20,13 @@ const workflowPath = fileURLToPath(
   new URL('../.github/workflows/hml-readonly-database-audit.yml', import.meta.url),
 );
 
-function connectionTaggedSql(source: string): ReadonlyArray<{ tag: string; query: string }> {
+type ConnectionTaggedSql = Readonly<{
+  tag: string;
+  query: string;
+  interpolations: readonly string[];
+}>;
+
+function connectionTaggedSql(source: string): ReadonlyArray<ConnectionTaggedSql> {
   const sourceFile = ts.createSourceFile(
     'hml-readonly-supabase-audit.ts',
     source,
@@ -28,11 +34,10 @@ function connectionTaggedSql(source: string): ReadonlyArray<{ tag: string; query
     true,
     ts.ScriptKind.TS,
   );
-  const statements: Array<{ tag: string; query: string }> = [];
+  const statements: ConnectionTaggedSql[] = [];
 
   const getTagName = (tag: ts.Expression): string => {
     if (ts.isIdentifier(tag)) return tag.text;
-    if (ts.isInstantiationExpression(tag)) return getTagName(tag.expression);
     return ts.SyntaxKind[tag.kind];
   };
 
@@ -41,15 +46,83 @@ function connectionTaggedSql(source: string): ReadonlyArray<{ tag: string; query
       const query = ts.isNoSubstitutionTemplateLiteral(node.template)
         ? node.template.text
         : ts.isTemplateExpression(node.template)
-          ? node.template.head.text
+          ? [
+              node.template.head.text,
+              ...node.template.templateSpans.map((span) => span.literal.text),
+            ].join(' __PARAM__ ')
           : '';
-      statements.push({ tag: getTagName(node.tag), query });
+      const interpolations = ts.isTemplateExpression(node.template)
+        ? node.template.templateSpans.map((span) => span.expression.getText(sourceFile))
+        : [];
+      statements.push({ tag: getTagName(node.tag), query, interpolations });
     }
     ts.forEachChild(node, visit);
   };
 
   visit(sourceFile);
   return statements;
+}
+
+function workflowTriggerKeys(source: string): string[] {
+  const lines = source.split(/\r?\n/);
+  const onIndex = lines.findIndex((line) => line === 'on:');
+  const triggerKeys: string[] = [];
+  const triggerKey = /^  (?:([a-z][a-z0-9_-]*)|'([a-z][a-z0-9_-]*)'|"([a-z][a-z0-9_-]*)"):\s*$/;
+
+  if (onIndex < 0) return triggerKeys;
+
+  for (let index = onIndex + 1; index < lines.length; index += 1) {
+    const line = lines[index] ?? '';
+    if (!line.trim() || line.trimStart().startsWith('#')) continue;
+
+    const trigger = triggerKey.exec(line);
+    if (trigger) {
+      triggerKeys.push(trigger[1] ?? trigger[2] ?? trigger[3] ?? '');
+      continue;
+    }
+
+    if (/^    /.test(line)) continue;
+    if (/^\S/.test(line)) break;
+    if (/^  \S/.test(line)) triggerKeys.push('<unsupported-trigger-key>');
+  }
+
+  return triggerKeys;
+}
+
+function sqlClientPropertyAccesses(source: string): string[] {
+  const sourceFile = ts.createSourceFile(
+    'hml-readonly-supabase-audit.ts',
+    source,
+    ts.ScriptTarget.Latest,
+    true,
+    ts.ScriptKind.TS,
+  );
+  const accesses: string[] = [];
+  const rootIdentifier = (expression: ts.Expression): string | undefined => {
+    if (ts.isIdentifier(expression)) return expression.text;
+    if (ts.isPropertyAccessExpression(expression)) return rootIdentifier(expression.expression);
+    return undefined;
+  };
+
+  const visit = (node: ts.Node): void => {
+    if (ts.isPropertyAccessExpression(node)) {
+      const root = rootIdentifier(node.expression);
+      if (root === 'connection' || root === 'sql') {
+        accesses.push(`${root}.${node.name.text}`);
+      }
+    }
+    if (
+      ts.isCallExpression(node) &&
+      ts.isIdentifier(node.expression) &&
+      (node.expression.text === 'connection' || node.expression.text === 'sql')
+    ) {
+      accesses.push(`${node.expression.text}()`);
+    }
+    ts.forEachChild(node, visit);
+  };
+
+  visit(sourceFile);
+  return accesses;
 }
 
 describe('HML read-only database audit contract', () => {
@@ -92,6 +165,11 @@ describe('HML read-only database audit contract', () => {
     expect(
       matchesExpectedHmlProject(
         'postgresql://lead_finder_discovery_runtime:placeholder@db.ondvzdvlwntrnieodifi.supabase.co:5432/postgres?user=postgres',
+      ),
+    ).toBe(false);
+    expect(
+      matchesExpectedHmlProject(
+        'postgresql://lead_finder_discovery_runtime:placeholder@db.ondvzdvlwntrnieodifi.supabase.co:5432/postgres#other-target',
       ),
     ).toBe(false);
     expect(
@@ -461,18 +539,11 @@ describe('HML read-only database audit contract', () => {
   it('exposes only a manual main-branch audit and no provider or artifact steps', async () => {
     const workflow = await readFile(workflowPath, 'utf8');
     expect(workflow).toMatch(/^on:\s*\r?\n\s+workflow_dispatch:\s*$/m);
-    const workflowLines = workflow.split(/\r?\n/);
-    const onIndex = workflowLines.findIndex((line) => line === 'on:');
-    const triggerKeys: string[] = [];
-    for (let index = onIndex + 1; index < workflowLines.length; index += 1) {
-      const trigger = /^  ([a-z][a-z0-9_-]*):\s*$/.exec(workflowLines[index] ?? '');
-      if (trigger) {
-        triggerKeys.push(trigger[1] ?? '');
-        continue;
-      }
-      if (!/^    /.test(workflowLines[index] ?? '')) break;
-    }
-    expect(triggerKeys).toEqual(['workflow_dispatch']);
+    expect(workflowTriggerKeys(workflow)).toEqual(['workflow_dispatch']);
+    expect(workflowTriggerKeys('on:\n  workflow_dispatch:\n  "schedule":\n')).toEqual([
+      'workflow_dispatch',
+      'schedule',
+    ]);
     expect(workflow).not.toMatch(/^\s+(push|pull_request|schedule|repository_dispatch):/m);
     expect(workflow).toContain("if: github.ref == 'refs/heads/main'");
     expect(workflow).toMatch(/permissions:\s*\r?\n\s+contents: read/);
@@ -569,6 +640,8 @@ describe('HML read-only database audit contract', () => {
       expect(statement.query.trim()).toMatch(
         /^(?:SELECT\b|BEGIN\s+TRANSACTION\s+READ\s+ONLY\b|SET\s+LOCAL\b|ROLLBACK\b)/i,
       );
+      expect(statement.query).not.toMatch(/--|\/\*|\*\//);
+      expect(statement.query).not.toContain('"');
 
       const relationPattern = /\b(?:FROM|JOIN)\s+(?:LATERAL\s+)?(?!\()([a-z_][a-z0-9_.]*)/gi;
       for (const match of statement.query.matchAll(relationPattern)) {
@@ -577,5 +650,21 @@ describe('HML read-only database audit contract', () => {
     }
 
     expect([...referencedRelations].sort()).toEqual([...allowedRelations].sort());
+    expect(statements.flatMap((statement) => statement.interpolations)).toEqual([
+      'runtimeRole.oid',
+      'runtimeRole.oid',
+      'runtimeRole.oid',
+    ]);
+    expect(sqlClientPropertyAccesses(source).sort()).toEqual(
+      ['connection.release', 'sql.end', 'sql.reserve'].sort(),
+    );
+    expect(
+      statements
+        .filter((statement) => /^SET LOCAL\b/i.test(statement.query.trim()))
+        .map((statement) => statement.query.trim().replace(/\s+/g, ' ').toLowerCase())
+        .sort(),
+    ).toEqual(
+      ["set local lock_timeout = '1000ms'", "set local statement_timeout = '8000ms'"].sort(),
+    );
   });
 });

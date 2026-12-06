@@ -13,6 +13,7 @@ Merge-base: 414684237f38b7e6d0131b37a50558db2cdcb6b7. Commits exclusivos: 130 ma
 
 ## Diferenças comprovadas
 
+- `git diff --shortstat` entre as refs registradas mostra 315 caminhos alterados: 203 adicionados na HML e 112 modificados em caminhos comuns; total de +37.014/-1.143 linhas. Não há caminho removido nesse diff. Áreas com mais alterações: `packages/database` (67), `database/migrations` (50), `apps/api` (29), `packages/shared` (20) e `apps/worker` (15).
 - Os 28 basenames de migration comuns possuem blobs idênticos.
 - HML acrescenta 49 migrations, do namespace operator email 0027 até 0075.
 - Prefixos 0027 e 0028 repetem, mas o runner usa nomes completos lexicográficos e registra o basename inteiro. Não há colisão de basename.

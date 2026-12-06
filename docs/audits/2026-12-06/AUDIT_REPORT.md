@@ -63,7 +63,7 @@ Detalhes: FINDINGS_REGISTER.md.
 | A — auditoria e reconciliação | IN_PROGRESS | branches, migrations Git, PRs, três falhas de pin, provider e qualidade/geografia revalidados; Supabase/backup ainda sem prova |
 | B — correções de código | IN_PROGRESS | patches locais F-005/F-006 validados; F-017 no HML source atual testado 9/9; PR #377 melhora classificação de transporte e CI 7/7, sem provar a causa histórica; validador F-003 integrado à #369, CI exato 47702874855 6/6 PASS, ainda Draft e sem revisão independente. LQI/geografia sem promoção. Nenhum patch foi implantado |
 | C — banco e infraestrutura | BLOCKED | sem prova hosted atual de migrations/ACL; restore controlado não executado |
-| D — validação integral | IN_PROGRESS | CI das PRs #369/#377/#378 passa nos HEADs registrados; PR documental #381 HEAD `6f6f697` teve CI `47705946362` 6/6 PASS. Smoke descartável #369 `47702874901` PASS; integração PostgreSQL e builds em CI. Concorrência hosted, restore hospedado e hosted smoke não executados |
+| D — validação integral | IN_PROGRESS | CI das PRs #369/#377/#378 passa nos HEADs registrados; checkpoint documental #381 HEAD `a90e0dcd151696ac5beee26cc95fc37466078067` teve CI `47706949232` 6/6 PASS. Esta atualização exige CI próprio no novo HEAD. Smoke descartável #369 `47702874901` PASS; integração PostgreSQL e builds em CI. Concorrência hosted, restore hospedado e hosted smoke não executados |
 | E — recuperação operacional | BLOCKED | nenhum SHA comum aprovado; autorização comercial não renovada |
 | F — precisão comercial | IN_PROGRESS | auditoria estática confirmou riscos geográficos e fallbacks amplos; métricas e amostra rotulada não executadas |
 | G — prontidão comercial | NO-GO | não realizar envios; gates e alinhamento não comprovados |

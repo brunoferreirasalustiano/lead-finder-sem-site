@@ -8,7 +8,7 @@
 
 ## PR documental
 
-- #381 Draft, HEAD `6f6f697b73655367dcd4aa584594b620ae9368b0`, base main `ceca4649ce091c3bf0272b78faa296a8babd3102`; CI `47705946362` concluiu com sucesso (6/6 jobs). O workflow exercita build/testes e integração PostgreSQL descartável; não altera nem comprova runtime hospedado, scheduler ou autorização comercial.
+- #381 Draft; checkpoint anterior à atualização deste relatório: HEAD `a90e0dcd151696ac5beee26cc95fc37466078067`, base main `ceca4649ce091c3bf0272b78faa296a8babd3102`; CI `47706949232` concluiu com sucesso (6/6 jobs). A atualização documental exige CI próprio no novo HEAD. O workflow exercita build/testes e integração PostgreSQL descartável; não altera nem comprova runtime hospedado, scheduler ou autorização comercial.
 
 ## HML somente leitura
 

@@ -10,7 +10,13 @@ type FailureReason =
   | 'RESULT_NOT_OBJECT'
   | 'BATCH_ID_MISMATCH'
   | 'DISCOVERY_NOT_COMPLETED'
+  | 'DISCOVERY_LIMIT_EXCEEDED'
+  | 'FINALIST_LIMIT_EXCEEDED'
   | 'INVALID_COUNTER'
+  | 'COUNTER_RELATIONSHIP_INVALID'
+  | 'APPROVED_LIMIT_EXCEEDED'
+  | 'TARGET_REACHED_MISMATCH'
+  | 'TERMINAL_REASON_COUNTER_MISMATCH'
   | 'SEND_LIMIT_EXCEEDED'
   | 'PROVIDER_CALL_LIMIT_EXCEEDED'
   | 'PROVIDER_CALL_COUNT_INCONSISTENT'
@@ -23,6 +29,14 @@ type FailureReason =
   | 'BATCH_NOT_COMPLETED';
 
 type Validation = { ok: true; reason: 'PASS' } | { ok: false; reason: FailureReason };
+
+const DAILY6_RESULT_LIMITS = Object.freeze({
+  maxDiscovered: 40,
+  maxFinalistsEvaluated: 15,
+  maxApproved: 2,
+  maxSends: 2,
+  maxProviderCalls: 2,
+});
 
 const failure = (reason: FailureReason): Validation => ({ ok: false, reason });
 
@@ -40,12 +54,26 @@ export function validateDaily6TerminalResult(input: unknown, expectedBatchId: st
     return failure('DISCOVERY_NOT_COMPLETED');
   }
 
+  const discovered = count(result.discovered);
+  const cheapFilterRejected = count(result.cheapFilterRejected);
+  const ranked = count(result.ranked);
+  const finalistsEvaluated = count(result.finalistsEvaluated);
+  const enriched = count(result.enriched);
+  const autoApproved = count(result.autoApproved);
+  const ready = count(result.ready);
   const sent = count(result.sent);
   const delivered = count(result.delivered);
   const failed = count(result.failed);
   const ambiguous = count(result.ambiguous);
   const providerCalls = count(result.providerCalls);
   if (
+    discovered === null ||
+    cheapFilterRejected === null ||
+    ranked === null ||
+    finalistsEvaluated === null ||
+    enriched === null ||
+    autoApproved === null ||
+    ready === null ||
     sent === null ||
     delivered === null ||
     failed === null ||
@@ -54,8 +82,32 @@ export function validateDaily6TerminalResult(input: unknown, expectedBatchId: st
   ) {
     return failure('INVALID_COUNTER');
   }
-  if (sent > 2) return failure('SEND_LIMIT_EXCEEDED');
-  if (providerCalls > 2) return failure('PROVIDER_CALL_LIMIT_EXCEEDED');
+  if (discovered > DAILY6_RESULT_LIMITS.maxDiscovered) return failure('DISCOVERY_LIMIT_EXCEEDED');
+  if (finalistsEvaluated > DAILY6_RESULT_LIMITS.maxFinalistsEvaluated) {
+    return failure('FINALIST_LIMIT_EXCEEDED');
+  }
+  if (sent > DAILY6_RESULT_LIMITS.maxSends) return failure('SEND_LIMIT_EXCEEDED');
+  if (providerCalls > DAILY6_RESULT_LIMITS.maxProviderCalls) {
+    return failure('PROVIDER_CALL_LIMIT_EXCEEDED');
+  }
+  if (autoApproved > DAILY6_RESULT_LIMITS.maxApproved) return failure('APPROVED_LIMIT_EXCEEDED');
+  if (
+    cheapFilterRejected > discovered ||
+    ranked > discovered ||
+    ranked + cheapFilterRejected !== discovered ||
+    finalistsEvaluated > ranked ||
+    enriched !== finalistsEvaluated ||
+    finalistsEvaluated > discovered ||
+    autoApproved > finalistsEvaluated ||
+    ready > autoApproved ||
+    sent > ready ||
+    sent > autoApproved
+  ) {
+    return failure('COUNTER_RELATIONSHIP_INVALID');
+  }
+  if (typeof result.targetReached !== 'boolean' || result.targetReached !== (autoApproved === 2)) {
+    return failure('TARGET_REACHED_MISMATCH');
+  }
   if (delivered !== sent) return failure('DELIVERY_COUNT_MISMATCH');
   // Gmail SENT reconciliation can confirm a prior provider delivery without
   // making a new provider call, so providerCalls may be lower than sent.
@@ -77,6 +129,25 @@ export function validateDaily6TerminalResult(input: unknown, expectedBatchId: st
     !successfulTerminalReasons.has(result.batchTerminalReason)
   ) {
     return failure('INVALID_TERMINAL_REASON');
+  }
+  if (
+    (result.stopReason === 'TARGET_APPROVED_REACHED') !==
+    (autoApproved === DAILY6_RESULT_LIMITS.maxApproved)
+  ) {
+    return failure('TERMINAL_REASON_COUNTER_MISMATCH');
+  }
+  if (
+    result.stopReason === 'MAX_FINALISTS_REACHED' &&
+    finalistsEvaluated !== DAILY6_RESULT_LIMITS.maxFinalistsEvaluated
+  ) {
+    return failure('TERMINAL_REASON_COUNTER_MISMATCH');
+  }
+  if (
+    result.stopReason === 'NO_ELIGIBLE_CANDIDATES' &&
+    (finalistsEvaluated !== ranked ||
+      finalistsEvaluated >= DAILY6_RESULT_LIMITS.maxFinalistsEvaluated)
+  ) {
+    return failure('TERMINAL_REASON_COUNTER_MISMATCH');
   }
   if (result.batchTerminalReason !== result.stopReason) {
     return failure('TERMINAL_REASON_MISMATCH');

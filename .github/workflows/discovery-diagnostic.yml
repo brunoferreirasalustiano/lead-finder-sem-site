@@ -36,7 +36,9 @@ permissions:
 concurrency:
   # Serialize with Daily-6 so the global commercial snapshot cannot observe
   # writes from an unrelated commercial run while proving zero side effects.
+  # Keep pending slots queued instead of replacing them with a diagnostic run.
   group: daily6-dispatcher
+  queue: max
   cancel-in-progress: false
 
 jobs:

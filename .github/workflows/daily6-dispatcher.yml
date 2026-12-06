@@ -24,7 +24,9 @@ permissions:
   contents: read
 
 concurrency:
+  # The default single-pending policy can replace a natural slot with a diagnostic run.
   group: daily6-dispatcher
+  queue: max
   cancel-in-progress: false
 
 env:

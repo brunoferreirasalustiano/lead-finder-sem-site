@@ -236,6 +236,38 @@ function postgresClientFactoryAssignments(source: string): string[] {
   return assignments;
 }
 
+function postgresFactoryAliases(source: string): string[] {
+  const sourceFile = ts.createSourceFile(
+    'hml-readonly-supabase-audit.ts',
+    source,
+    ts.ScriptTarget.Latest,
+    true,
+    ts.ScriptKind.TS,
+  );
+  const postgresImport = sourceFile.statements.find(
+    (statement): statement is ts.ImportDeclaration =>
+      ts.isImportDeclaration(statement) &&
+      ts.isStringLiteral(statement.moduleSpecifier) &&
+      statement.moduleSpecifier.text === 'postgres',
+  );
+  const factoryName =
+    postgresImport && postgresImport.importClause && postgresImport.importClause.name?.text;
+  const aliases: string[] = [];
+
+  const visit = (node: ts.Node): void => {
+    if (ts.isVariableDeclaration(node) && node.initializer && factoryName) {
+      const initializer = node.initializer;
+      if (ts.isIdentifier(initializer) && initializer.text === factoryName) {
+        aliases.push(`${node.name.getText(sourceFile)}=${factoryName}`);
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+
+  visit(sourceFile);
+  return aliases;
+}
+
 function postgresReserveAssignments(source: string): string[] {
   const sourceFile = ts.createSourceFile(
     'hml-readonly-supabase-audit.ts',
@@ -298,6 +330,32 @@ function unsafePostgresMethodCalls(source: string): string[] {
           ? expression.argumentExpression.text
           : undefined;
       if (methodName && unsafeMethods.has(methodName)) calls.push(methodName);
+    }
+    ts.forEachChild(node, visit);
+  };
+
+  visit(sourceFile);
+  return calls;
+}
+
+function computedMethodCalls(source: string): string[] {
+  const sourceFile = ts.createSourceFile(
+    'hml-readonly-supabase-audit.ts',
+    source,
+    ts.ScriptTarget.Latest,
+    true,
+    ts.ScriptKind.TS,
+  );
+  const calls: string[] = [];
+
+  const visit = (node: ts.Node): void => {
+    if (
+      ts.isCallExpression(node) &&
+      ts.isElementAccessExpression(node.expression) &&
+      node.expression.argumentExpression &&
+      !ts.isStringLiteral(node.expression.argumentExpression)
+    ) {
+      calls.push(node.expression.getText(sourceFile));
     }
     ts.forEachChild(node, visit);
   };
@@ -872,6 +930,9 @@ describe('HML read-only database audit contract', () => {
         'import postgres from "postgres"; const raw = postgres(url);',
       ),
     ).toEqual(['raw=postgres']);
+    expect(
+      postgresFactoryAliases('import postgres from "postgres"; const factory = postgres;'),
+    ).toEqual(['factory=postgres']);
     expect(postgresReserveAssignments('const connection = await sql.reserve();')).toEqual([
       'connection=sql.reserve',
     ]);
@@ -884,6 +945,14 @@ describe('HML read-only database audit contract', () => {
     expect(
       unsafePostgresMethodCalls('const client = await sql.reserve(); client["unsafe"](query);'),
     ).toEqual(['unsafe']);
+    expect(
+      computedMethodCalls(
+        'const factory = postgres; const client = factory(url); client[method](query);',
+      ),
+    ).toEqual(['client[method]']);
+    expect(
+      computedMethodCalls('const client = await sql.reserve(); client[`unsafe`](query);'),
+    ).toEqual(['client[`unsafe`]']);
     expect(sqlClientPropertyAccesses("connection['unsafe']('SELECT 1')")).toEqual([
       'connection.unsafe',
     ]);
@@ -922,8 +991,10 @@ describe('HML read-only database audit contract', () => {
     );
     expect(sqlClientAliases(source)).toEqual([]);
     expect(postgresClientFactoryAssignments(source)).toEqual(['sql=postgres']);
+    expect(postgresFactoryAliases(source)).toEqual([]);
     expect(postgresReserveAssignments(source)).toEqual(['connection=sql.reserve']);
     expect(unsafePostgresMethodCalls(source)).toEqual([]);
+    expect(computedMethodCalls(source)).toEqual([]);
     expect(
       statements
         .filter((statement) => /^SET LOCAL\b/i.test(statement.query.trim()))

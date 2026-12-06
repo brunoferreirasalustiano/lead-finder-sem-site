@@ -1,5 +1,28 @@
 # Estado operacional consolidado
 
+## Estado revalidado — 2026-12-06
+
+Este bloco é a fonte atual. O snapshot histórico começa abaixo e não representa o runtime vigente.
+
+| Item | Estado comprovado |
+|---|---|
+| Main | ceca4649ce091c3bf0272b78faa296a8babd3102 |
+| HML branch | bec6b8a25f811338c62fe86562dfb1d3f5e551d6 |
+| Render HML live | 163b6aae13d749387c6834da100b1d149b7c01b6 |
+| Scheduler pin | 5dcd58f33d47768259e95e5c289e2e1a8a72697d |
+| Último slot natural auditado | run 47671067070 parou fail-closed no gate de pin; discovery/provider/Gmail skipped |
+| Readiness | timeout anterior e HTTP 200 posterior; causa do timeout NOT_PROVEN |
+| Supabase migrations/ACL/scheduler | NOT_PROVEN nesta revalidação; sem conector Supabase disponível |
+| Autorização comercial | último timestamp conhecido expirou em 2026-09-25T17:22:29Z; não renovada |
+| Deploy, migration hosted, provider ou Gmail nesta auditoria | NOT_RUN |
+| Outreach real | NO-GO |
+
+Para evidências, riscos e sequência, consulte [auditoria de 06/12/2026](audits/2026-12-06/AUDIT_REPORT.md), [registro de findings](audits/2026-12-06/FINDINGS_REGISTER.md) e [GO/NO-GO](audits/2026-12-06/GO_NO_GO_REPORT.md).
+
+## Snapshot histórico — 2026-07-30
+
+O texto abaixo é preservado para rastreabilidade; todos os estados operacionais nele descritos são históricos e não devem ser usados como prova atual.
+
 **Última revisão:** 30 de julho de 2026  
 **Repositório oficial:** `brunoferreirasalustiano/lead-finder-sem-site`  
 **Baseline de runtime verificada:** `53fa744dd0cfdfaa43e6690e94c2697df9b55af9`  

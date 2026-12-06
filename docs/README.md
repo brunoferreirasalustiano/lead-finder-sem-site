@@ -2,8 +2,16 @@
 
 Este índice organiza as fontes técnicas e operacionais do projeto. O `README.md` da raiz apresenta a visão geral; os documentos abaixo registram decisões, runbooks, riscos e gates específicos.
 
+## Auditoria e estabilização
+
+- [Auditoria executiva — 2026-12-06](audits/2026-12-06/AUDIT_REPORT.md) — estado comprovado, riscos e gates.
+- [Registro de findings](audits/2026-12-06/FINDINGS_REGISTER.md) e [reconciliação de branches](audits/2026-12-06/BRANCH_RECONCILIATION_MATRIX.md).
+- [Compatibilidade de migrations](audits/2026-12-06/MIGRATION_COMPATIBILITY_MATRIX.md), [falhas de providers](audits/2026-12-06/PROVIDER_FAILURE_ANALYSIS.md), [segurança](audits/2026-12-06/SECURITY_VALIDATION_REPORT.md) e [qualidade](audits/2026-12-06/DATA_QUALITY_VALIDATION_REPORT.md).
+- [Recuperação operacional](audits/2026-12-06/OPERATIONAL_RECOVERY_PLAN.md), [testes](audits/2026-12-06/TEST_EVIDENCE_REPORT.md), [readiness de release](audits/2026-12-06/RELEASE_READINESS_REPORT.md) e [GO/NO-GO](audits/2026-12-06/GO_NO_GO_REPORT.md).
+
 ## Fonte de estado atual
 
+- [Auditoria revalidada em 2026-12-06](audits/2026-12-06/AUDIT_REPORT.md) — prevalece sobre snapshots históricos quando houver divergência.
 - [Estado operacional consolidado](current-operational-status.md) — ambiente, capacidades ativas, integrações desligadas, bloqueios e prioridades atuais.
 - [Atualização pós-PR #121](issue-117-post-121-update.md) — adendo que substitui o estado de compatibilidade de migrations até a consolidação integral do documento operacional.
 - [README principal](../README.md) — visão do produto, arquitetura, execução local, segurança e mapa de documentação.

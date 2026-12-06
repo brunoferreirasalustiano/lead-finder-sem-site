@@ -53,6 +53,41 @@ describe('technical email external input boundary', () => {
     },
   );
 
+  it('keeps missing evidence fail-closed and preserves its specific reason', () => {
+    const missingSuppression = classifyTechnicalEmail({
+      email: validInput.email,
+      domainResolution: validInput.domainResolution,
+      publicBusinessProvenance: validInput.publicBusinessProvenance,
+    });
+    expect(missingSuppression).toMatchObject({
+      state: 'UNCERTAIN',
+      domain: 'example.com',
+      domainExists: 'YES',
+      mx: 'PRESENT',
+      reason: 'SUPPRESSION_EVIDENCE_UNKNOWN',
+    });
+
+    const missingProvenance = classifyTechnicalEmail({
+      email: validInput.email,
+      domainResolution: validInput.domainResolution,
+      suppression: validInput.suppression,
+    });
+    expect(missingProvenance).toMatchObject({
+      state: 'UNCERTAIN',
+      domain: 'example.com',
+      publicBusinessProvenance: 'UNKNOWN',
+      reason: 'PUBLIC_BUSINESS_PROVENANCE_UNCERTAIN',
+    });
+
+    const missingEmail = classifyTechnicalEmail({
+      domainResolution: validInput.domainResolution,
+      publicBusinessProvenance: validInput.publicBusinessProvenance,
+      suppression: validInput.suppression,
+    });
+    expect(missingEmail.state).toBe('UNCERTAIN');
+    expect(missingEmail.reason).toBe('INVALID_INPUT');
+  });
+
   it('accepts only DNS uncertainty reasons in the public classifier contract', () => {
     expect(classifyTechnicalEmail(validInput, 'DNS_TIMEOUT')).toMatchObject({
       state: 'UNCERTAIN',

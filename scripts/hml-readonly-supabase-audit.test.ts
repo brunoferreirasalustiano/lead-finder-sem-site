@@ -101,6 +101,7 @@ function sqlClientPropertyAccesses(source: string): string[] {
   const rootIdentifier = (expression: ts.Expression): string | undefined => {
     if (ts.isIdentifier(expression)) return expression.text;
     if (ts.isPropertyAccessExpression(expression)) return rootIdentifier(expression.expression);
+    if (ts.isElementAccessExpression(expression)) return rootIdentifier(expression.expression);
     return undefined;
   };
 
@@ -111,14 +112,13 @@ function sqlClientPropertyAccesses(source: string): string[] {
         accesses.push(`${root}.${node.name.text}`);
       }
     }
-    if (
-      ts.isElementAccessExpression(node) &&
-      node.argumentExpression &&
-      ts.isStringLiteral(node.argumentExpression)
-    ) {
+    if (ts.isElementAccessExpression(node) && node.argumentExpression) {
       const root = rootIdentifier(node.expression);
       if (root === 'connection' || root === 'sql') {
-        accesses.push(`${root}.${node.argumentExpression.text}`);
+        const propertyName = ts.isStringLiteral(node.argumentExpression)
+          ? node.argumentExpression.text
+          : '<computed>';
+        accesses.push(`${root}.${propertyName}`);
       }
     }
     if (
@@ -886,6 +886,12 @@ describe('HML read-only database audit contract', () => {
     ).toEqual(['unsafe']);
     expect(sqlClientPropertyAccesses("connection['unsafe']('SELECT 1')")).toEqual([
       'connection.unsafe',
+    ]);
+    expect(sqlClientPropertyAccesses('connection[methodName](query)')).toEqual([
+      'connection.<computed>',
+    ]);
+    expect(sqlClientPropertyAccesses('connection[`unsafe`](query)')).toEqual([
+      'connection.<computed>',
     ]);
     expect(sqlFunctionsAreAllowlisted('SELECT current_database()')).toBe(true);
     expect(sqlFunctionsAreAllowlisted('SELECT dblink_exec()')).toBe(false);

@@ -22,6 +22,12 @@ describe('restore suppression destructive test target guard', () => {
     ).toThrow('RESTORE_TEST_TARGET_MUST_BE_LOCAL_LEADFINDER');
     expect(() =>
       assertDisposableRestoreTestTarget(
+        'postgresql://leadfinder:integration-only@127.0.0.1:5433/leadfinder',
+        'true',
+      ),
+    ).toThrow('RESTORE_TEST_TARGET_MUST_BE_LOCAL_LEADFINDER');
+    expect(() =>
+      assertDisposableRestoreTestTarget(
         'postgresql://leadfinder:integration-only@127.0.0.1:5432/leadfinder?host=db.example.com',
         'true',
       ),

@@ -11,11 +11,16 @@ const workflow = (
 const publishJobStart = workflow.indexOf('  publish-post-merge-status:');
 const smokeJob = workflow.slice(workflow.indexOf('jobs:'), publishJobStart);
 const publishJob = workflow.slice(publishJobStart);
+const permissionsStart = workflow.indexOf('\npermissions:');
+const permissionsEnd = workflow.indexOf('\nconcurrency:', permissionsStart);
+const workflowPermissions = workflow.slice(permissionsStart, permissionsEnd);
 
 describe('deployment smoke workflow permissions', () => {
   it('does not persist a write-capable token while running PR-controlled smoke code', () => {
     expect(publishJobStart).toBeGreaterThan(0);
-    expect(workflow).toContain('permissions:\n  contents: read\n');
+    expect(permissionsStart).toBeGreaterThan(0);
+    expect(workflowPermissions.trim()).toBe('permissions:\n  contents: read');
+    expect(workflowPermissions).not.toContain('statuses: write');
     expect(smokeJob).toContain('    permissions:\n      contents: read\n');
     expect(smokeJob).toContain('          persist-credentials: false');
     expect(smokeJob).not.toContain('statuses: write');

@@ -19,7 +19,7 @@ Merge-base: 414684237f38b7e6d0131b37a50558db2cdcb6b7. Commits exclusivos: 130 ma
 - Prefixos 0027 e 0028 repetem, mas o runner usa nomes completos lexicográficos e registra o basename inteiro. Não há colisão de basename.
 - HML contém Daily-6, scheduler Supabase, pipeline de coleta/enriquecimento, opportunities WhatsApp/CNPJ e controles de terminalização ausentes em main.
 - A árvore HML adiciona workspaces packages/email e packages/enrichment, resolve nanoid 5.1.16 vs 3.3.20 em main e adiciona tldts/tldts-core. Major upgrade exige compatibilidade/SCA.
-- PR #369 (HEAD `c4ba642`) separa `EXPECTED_OPERATIONAL_SHA` (Render live `163b6aa`) de `EXPECTED_HML_BRANCH_SHA` (`bec6b8a`), verifica ancestry pelo compare API, valida o resultado terminal antes de imprimir PASS e não registra mapa de motivos de rejeição. 39 testes focados, typecheck/lint PASS local; CI exato 6/6 PASS e smoke descartável PASS. A PR continua Draft, bloqueada por thread P2 aberta, não mergeada e não implantada; `main` ainda tem o gate antigo.
+- PR #369 (HEAD `b3a73f33a52f9c0172d7b127775cabc29527ad0e`) separa `EXPECTED_OPERATIONAL_SHA` (Render live `163b6aa`) de `EXPECTED_HML_BRANCH_SHA` (`bec6b8a`), valida ancestry e resultado terminal, allowlista o API origin e valida projeto/role do DB antes de conectar. 28 testes focados, typecheck/lint/build/diff-check local PASS; CI `47709211589` 6/6 PASS e smoke descartável `47709211580` PASS; revisão independente concluída. Environment `hml-discovery` agora permite somente `main`, confirmado por leitura após atualização. A PR continua Draft, com thread P2 de concorrência aberta, sem merge/deploy.
 - Documentação das duas branches é histórica e incompatível; não usar snapshots como prova atual.
 
 ## Recomendação

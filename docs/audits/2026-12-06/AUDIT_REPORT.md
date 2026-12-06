@@ -37,9 +37,9 @@ No SHA Render live `163b6aae`, `/health/ready` executa uma transação de readin
 
 ## Findings prioritários
 
-- F-001/P1: três slots pararam antes de discovery por pin incompatível. PR #369 separa o SHA do artifact Render (`163b6aa`) do SHA atual da branch HML (`bec6b8a`); HEAD `c4ba642` valida o terminal e omite o mapa de rejeições do log. 39 testes focados, typecheck/lint PASS local; CI exato 6/6 PASS e smoke descartável PASS. Continua Draft, não mergeada nem implantada. O `main` ainda contém o gate antigo.
+- F-001/P1: três slots pararam antes de discovery por pin incompatível. PR #369 separa o SHA do artifact Render (`163b6aa`) do SHA atual da branch HML (`bec6b8a`); HEAD `b3a73f33a52f9c0172d7b127775cabc29527ad0e` valida o terminal, allowlista o API origin e valida o projeto/role do DB antes do acesso. 28 testes focados, typecheck/lint/build/diff-check local PASS; CI exato `47709211589` 6/6 PASS e smoke descartável `47709211580` PASS. Revisão independente confirmou as correções de código. Continua Draft, não mergeada nem implantada.
 - F-002/P1: migration/schema hosted não reconciliado; aplicação, grants, funções e cron Supabase continuam NOT_PROVEN.
-- F-003/P1: o workflow antigo classificou dois runs como `daily6_native_slot=PASS` sem distinguir batch COMPLETED de BLOCKED; validador fail-closed agora está integrado à PR #369 HEAD `c4ba642`, com 39 testes focados e CI exato 6/6 PASS. A PR permanece Draft.
+- F-003/P1: o workflow antigo classificou dois runs como `daily6_native_slot=PASS` sem distinguir batch COMPLETED de BLOCKED; validador fail-closed agora está integrado à PR #369 HEAD `b3a73f33a52f9c0172d7b127775cabc29527ad0e`; o marcador foi renomeado para `DAILY6_API_RESULT=PASS` para não alegar prova de envio exato-uma-vez. CI exato `47709211589` 6/6 PASS. A PR permanece Draft.
 - F-004/P1: a causa histórica de INVALID_SOURCE_RESPONSE não foi identificada empiricamente.
 - F-017/P1: falha de fonte foi mascarada por exit code zero em setembro; código HML atual tem tratamento não-zero testado 9/9, mas Render live não prova conter essa correção.
 - F-005/P1: correção local impede envio de aprovados após FAIL_CLOSED; PostgreSQL 16.16 descartável confirmou migration 0076 repetida e terminalização. Sem PR/CI/HML.
@@ -47,7 +47,7 @@ No SHA Render live `163b6aae`, `/health/ready` executa uma transação de readin
 - F-007/P1 condicional: contrato LQI permite omitir `blockingReasons`; revisão independente não encontrou caller de produção em main/HML, então bypass ativo no Daily-6 não está provado.
 - F-008/P2: consulta Overpass efetiva filtra por nome da cidade; UF/país só aparecem em comentário. Seleção errada de homônimo é risco estrutural, não ocorrência observada.
 - F-009/P2: fallbacks amplos incluem `shop=hairdresser` em barbearias, `shop=car_repair` em autoelétrica e `craft` genérico em prestadores; precisão real não foi medida.
-- F-010/F-011/P2: PR #369 habilita egress/enqueue/persistência e compartilha concurrency group.
+- F-010/P2: PR #369 habilita egress/enqueue/persistência e não é read-only; nenhum dispatch foi executado. F-011/P2: `queue: max` preserva mais execuções pendentes, mas a thread independente permanece aberta devido ao limite documentado de 100 itens.
 - F-012/F-013/P2: migration 0075 pode revalidar constraints no rerun; harness de integração existente aceita DATABASE_URL arbitrária.
 - F-014/P1: readiness teve dois timeouts observados (20 s e 25 s) e uma resposta HTTP 200 entre eles; a causa e a correlação do último probe não foram comprovadas.
 - F-015/P1: última autorização conhecida expirou; valor atual não consultado nem renovado.
@@ -61,9 +61,9 @@ Detalhes: FINDINGS_REGISTER.md.
 | Fase | Status | Evidência/limite |
 |---|---|---|
 | A — auditoria e reconciliação | IN_PROGRESS | branches, migrations Git, PRs, três falhas de pin, provider e qualidade/geografia revalidados; Supabase/backup ainda sem prova |
-| B — correções de código | IN_PROGRESS | patches locais F-005/F-006 validados; F-017 no HML source atual testado 9/9; PR #377 melhora classificação de transporte e CI 7/7, sem provar a causa histórica; validador F-003 integrado à #369, CI exato 47702874855 6/6 PASS, ainda Draft e sem revisão independente. LQI/geografia sem promoção. Nenhum patch foi implantado |
+| B — correções de código | IN_PROGRESS | patches locais F-005/F-006 validados; F-017 no HML source atual testado 9/9; PR #377 melhora classificação de transporte e CI 7/7, sem provar a causa histórica; PR #369 HEAD `b3a73f33a52f9c0172d7b127775cabc29527ad0e` tem revisão independente e CI exato `47709211589` 6/6 PASS, mas segue Draft devido à thread P2 aberta e gates de branch protection. LQI/geografia sem promoção. Nenhum patch foi implantado |
 | C — banco e infraestrutura | BLOCKED | sem prova hosted atual de migrations/ACL; restore controlado não executado |
-| D — validação integral | IN_PROGRESS | CI das PRs #369/#377/#378 passa nos HEADs registrados; checkpoint documental #381 HEAD `a90e0dcd151696ac5beee26cc95fc37466078067` teve CI `47706949232` 6/6 PASS. Esta atualização exige CI próprio no novo HEAD. Smoke descartável #369 `47702874901` PASS; integração PostgreSQL e builds em CI. Concorrência hosted, restore hospedado e hosted smoke não executados |
+| D — validação integral | IN_PROGRESS | CI #369 `47709211589` 6/6 PASS no HEAD exato e smoke descartável `47709211580` PASS; revisão independente concluída. CI #377/#378 conforme os HEADs documentados; checkpoint documental #381 anterior `a90e0dc` teve CI `47706949232` 6/6 PASS e o HEAD atual `ca847e5eaaab70d94d9436199a87479a70a5ccd2` teve CI `47708167136` 6/6 PASS. Concorrência hosted, restore hospedado e hosted smoke não executados |
 | E — recuperação operacional | BLOCKED | nenhum SHA comum aprovado; autorização comercial não renovada |
 | F — precisão comercial | IN_PROGRESS | auditoria estática confirmou riscos geográficos e fallbacks amplos; métricas e amostra rotulada não executadas |
 | G — prontidão comercial | NO-GO | não realizar envios; gates e alinhamento não comprovados |
@@ -74,10 +74,10 @@ Esta auditoria não iniciou deploy/restart, migration hosted, alteração de con
 
 ## Próximos passos
 
-1. Obter revisão independente do diff completo no HEAD `c4ba642` da PR #369, reavaliar a thread P2 e manter Draft até os gates de aprovação; manter diagnostic launcher sem execução por agora.
+1. Manter a PR #369 Draft: revisão independente e CI do HEAD `b3a73f33a52f9c0172d7b127775cabc29527ad0e` concluíram, mas permanece thread P2 de concorrência e a proteção de branch principal não exige revisão obrigatória.
 2. Corrigir no orchestrator HML: FAIL_CLOSED não pode enviar aprovados anteriores; IN_PROGRESS deve parar o slot sem retry.
 3. Adicionar regressão do LQI para bloqueios ausentes, sem presumir uso no Daily-6.
-4. Manter PR #369 Draft e sem dispatch. Separar o ajuste de pin (sem egress) do workflow de diagnóstico, ou redesenhar esse workflow como read-only antes de qualquer execução.
+4. Manter PR #369 sem dispatch. A Environment `hml-discovery` foi restringida e verificada para `main` apenas; isso impede workflow refs alternativas, mas não transforma o diagnostic launcher em read-only (usa providers, `POST /collect` e gravações HML).
 5. Obter leitura atual dos registries, funções, ACL/RLS e scheduler Supabase antes de qualquer DDL.
 6. Reconciliar uma unidade pequena de promoção; não mesclar 130/371 commits.
 7. Manter autorização comercial sem renovação até autorização separada.

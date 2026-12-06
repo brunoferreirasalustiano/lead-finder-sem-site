@@ -112,6 +112,16 @@ function sqlClientPropertyAccesses(source: string): string[] {
       }
     }
     if (
+      ts.isElementAccessExpression(node) &&
+      node.argumentExpression &&
+      ts.isStringLiteral(node.argumentExpression)
+    ) {
+      const root = rootIdentifier(node.expression);
+      if (root === 'connection' || root === 'sql') {
+        accesses.push(`${root}.${node.argumentExpression.text}`);
+      }
+    }
+    if (
       ts.isCallExpression(node) &&
       ts.isIdentifier(node.expression) &&
       (node.expression.text === 'connection' || node.expression.text === 'sql')
@@ -123,6 +133,87 @@ function sqlClientPropertyAccesses(source: string): string[] {
 
   visit(sourceFile);
   return accesses;
+}
+
+function sqlClientAliases(source: string): string[] {
+  const sourceFile = ts.createSourceFile(
+    'hml-readonly-supabase-audit.ts',
+    source,
+    ts.ScriptTarget.Latest,
+    true,
+    ts.ScriptKind.TS,
+  );
+  const aliases: string[] = [];
+  const unwrap = (expression: ts.Expression): ts.Expression => {
+    if (
+      ts.isParenthesizedExpression(expression) ||
+      ts.isAsExpression(expression) ||
+      ts.isNonNullExpression(expression)
+    ) {
+      return unwrap(expression.expression);
+    }
+    return expression;
+  };
+
+  const visit = (node: ts.Node): void => {
+    if (ts.isVariableDeclaration(node) && node.initializer) {
+      const initializer = unwrap(node.initializer);
+      if (
+        ts.isIdentifier(initializer) &&
+        (initializer.text === 'connection' || initializer.text === 'sql')
+      ) {
+        aliases.push(`${node.name.getText(sourceFile)}=${initializer.text}`);
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+
+  visit(sourceFile);
+  return aliases;
+}
+
+const allowedSqlFunctions = new Set([
+  'aclexplode',
+  'acldefault',
+  'and',
+  'coalesce',
+  'count',
+  'current_database',
+  'current_setting',
+  'exists',
+  'format_type',
+  'from',
+  'has_any_column_privilege',
+  'has_column_privilege',
+  'has_schema_privilege',
+  'has_table_privilege',
+  'in',
+  'join',
+  'pg_backend_pid',
+  'pg_get_constraintdef',
+  'pg_has_role',
+  'select',
+  'to_regclass',
+]);
+
+function sqlFunctionsAreAllowlisted(query: string): boolean {
+  const functionNames = [...query.matchAll(/\b([a-z_][a-z0-9_]*)\s*\(/gi)].map((match) =>
+    (match[1] ?? '').toLowerCase(),
+  );
+  const schemaQualifiedFunction = /\b[a-z_][a-z0-9_]*\.[a-z_][a-z0-9_]*\s*\(/i.test(query);
+
+  return !schemaQualifiedFunction && functionNames.every((name) => allowedSqlFunctions.has(name));
+}
+
+function isSingleReadOnlyAuditStatement(query: string): boolean {
+  return (
+    /^(?:SELECT\b|BEGIN\s+TRANSACTION\s+READ\s+ONLY\b|SET\s+LOCAL\b|ROLLBACK\b)/i.test(
+      query.trim(),
+    ) &&
+    !query.includes(';') &&
+    !/--|\/\*|\*\//.test(query) &&
+    !query.includes('"')
+  );
 }
 
 describe('HML read-only database audit contract', () => {
@@ -612,6 +703,7 @@ describe('HML read-only database audit contract', () => {
     expect(source).not.toMatch(/console\.(?:error|log)\(error/);
     expect(source).toContain('isAuditContractSuccessful(result)');
     expect(source).toContain("globalRolePrivileges: 'NOT_AUDITED'");
+    expect(source).toMatch(/current_database\(\)\s*=\s*'postgres'\s+AS\s+expected_database/i);
   });
 
   it('limits every SQL call to read-only catalog and migration-registry queries', async () => {
@@ -635,13 +727,21 @@ describe('HML read-only database audit contract', () => {
 
     expect(statements.length).toBeGreaterThan(10);
     expect(new Set(statements.map((statement) => statement.tag))).toEqual(new Set(['connection']));
+    expect(sqlClientAliases('const raw = sql;')).toEqual(['raw=sql']);
+    expect(sqlClientPropertyAccesses("connection['unsafe']('SELECT 1')")).toEqual([
+      'connection.unsafe',
+    ]);
+    expect(sqlFunctionsAreAllowlisted('SELECT current_database()')).toBe(true);
+    expect(sqlFunctionsAreAllowlisted('SELECT dblink_exec()')).toBe(false);
+    expect(sqlFunctionsAreAllowlisted('SELECT public.current_setting()')).toBe(false);
+    expect(isSingleReadOnlyAuditStatement('SELECT 1')).toBe(true);
+    expect(isSingleReadOnlyAuditStatement('SELECT 1; DELETE FROM public.schema_migrations')).toBe(
+      false,
+    );
 
     for (const statement of statements) {
-      expect(statement.query.trim()).toMatch(
-        /^(?:SELECT\b|BEGIN\s+TRANSACTION\s+READ\s+ONLY\b|SET\s+LOCAL\b|ROLLBACK\b)/i,
-      );
-      expect(statement.query).not.toMatch(/--|\/\*|\*\//);
-      expect(statement.query).not.toContain('"');
+      expect(isSingleReadOnlyAuditStatement(statement.query)).toBe(true);
+      expect(sqlFunctionsAreAllowlisted(statement.query)).toBe(true);
 
       const relationPattern = /\b(?:FROM|JOIN)\s+(?:LATERAL\s+)?(?!\()([a-z_][a-z0-9_.]*)/gi;
       for (const match of statement.query.matchAll(relationPattern)) {
@@ -658,6 +758,7 @@ describe('HML read-only database audit contract', () => {
     expect(sqlClientPropertyAccesses(source).sort()).toEqual(
       ['connection.release', 'sql.end', 'sql.reserve'].sort(),
     );
+    expect(sqlClientAliases(source)).toEqual([]);
     expect(
       statements
         .filter((statement) => /^SET LOCAL\b/i.test(statement.query.trim()))

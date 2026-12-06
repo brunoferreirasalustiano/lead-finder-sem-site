@@ -226,6 +226,8 @@ jobs:
       - name: Run automated synthetic batch gate on PostgreSQL
         run: npm run test:batch-gate
       - name: Run restore suppression reconciliation on PostgreSQL 16
+        env:
+          POSTGRES_SERVICE_CONTAINER_ID: ${{ job.services.postgres.id }}
         run: npm run test:restore-suppression
       - name: Run deterministic integration — first pass
         run: npm run test:integration

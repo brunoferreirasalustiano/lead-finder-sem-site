@@ -13,6 +13,17 @@ import { sha256 } from './restore-suppression/canonical.js';
 const url=process.env['DATABASE_URL']; if(!url)throw new Error('DATABASE_URL_REQUIRED');
 const run=(command:string,args:string[])=>new Promise<void>((resolve,reject)=>{const child=spawn(command,args,{stdio:['ignore','ignore','pipe'],env:process.env});let error='';child.stderr.on('data',(data)=>error+=String(data).replace(/postgres(?:ql)?:\/\/[^\s]+/giu,'postgresql://***'));child.on('exit',(code)=>code===0?resolve():reject(new Error(`${command}_FAILED:${code}:${error.slice(0,300)}`)));});
 const temp=await mkdtemp(join(tmpdir(),'restore-suppression-')); const dump=join(temp,'old.dump'); const manifestPath=join(temp,'manifest.json');
+const postgresServiceContainerId=process.env['POSTGRES_SERVICE_CONTAINER_ID']; const serviceDump='/tmp/restore-suppression-ci.dump';
+const createDump=async()=>{
+  const args=['--format=custom','--no-owner','--no-acl','--file'];
+  if(postgresServiceContainerId){await run('docker',['exec',postgresServiceContainerId,'pg_dump',...args,serviceDump,url]);await run('docker',['cp',`${postgresServiceContainerId}:${serviceDump}`,dump]);return;}
+  await run('pg_dump',[...args,dump,url]);
+};
+const restoreDump=async()=>{
+  const args=['--clean','--if-exists','--exit-on-error','--no-owner','--no-acl','--dbname',url];
+  if(postgresServiceContainerId){await run('docker',['cp',dump,`${postgresServiceContainerId}:${serviceDump}`]);await run('docker',['exec',postgresServiceContainerId,'pg_restore',...args,serviceDump]);return;}
+  await run('pg_restore',[...args,dump]);
+};
 const sql=postgres(url,{max:1});
 try{
   await sql`TRUNCATE campaign_provider_events,campaign_outbox,campaign_attempts,campaign_recipients,campaign_opt_outs,crm_timeline_events,restore_suppression_runs,campaigns,leads CASCADE`;
@@ -29,7 +40,7 @@ try{
   const optOutGlobal=await createLead('restore-opt-out-global');
   const emailOnly=await createLead('restore-email');
   const whatsappOnly=await createLead('restore-whatsapp');
-  await run('pg_dump',['--format=custom','--no-owner','--no-acl','--file',dump,url]);
+  await createDump();
   await sql`UPDATE leads SET is_blocked=true WHERE id=${blockedGlobal.leadId}::uuid`;
   await sql`UPDATE leads SET do_not_contact=true WHERE id=${doNotContactGlobal.leadId}::uuid`;
   await sql`UPDATE leads SET crm_stage='NAO_CONTATAR' WHERE id=${crmGlobal.leadId}::uuid`;
@@ -37,7 +48,7 @@ try{
   const manifest=await exportManifest(manifestPath,url); assert.equal(manifest.entries.length,6);const serializedManifest=await readFile(manifestPath,'utf8');assert.doesNotMatch(serializedManifest,/Synthetic fixture|phone|address|cnpj|payload|message|token|secret|connection.?string/iu);
   const immutableCounts=await sql<{attempts:number;providers:number}[]>`SELECT (SELECT count(*)::int FROM campaign_attempts) attempts,(SELECT count(*)::int FROM campaign_provider_events) providers`;
   await sql.end();
-  await run('pg_restore',['--clean','--if-exists','--exit-on-error','--no-owner','--no-acl','--dbname',url,dump]);
+  await restoreDump();
   const restored=postgres(url,{max:1}); const old=await restored<{is_blocked:boolean;do_not_contact:boolean;crm_stage:string}[]>`SELECT is_blocked,do_not_contact,crm_stage FROM leads WHERE id=${blockedGlobal.leadId}::uuid`;assert.deepEqual(old[0],{is_blocked:false,do_not_contact:false,crm_stage:'NOVO'});await restored.end();
   const dry=await reconcile(manifest,false,'ci-restore-test',url);assert.equal(dry.result,'SAFE');assert.equal(dry.requiringChange,6);
   const unchanged=postgres(url,{max:1});assert.equal((await unchanged`SELECT is_blocked FROM leads WHERE id=${blockedGlobal.leadId}::uuid`)[0]!.is_blocked,false);await unchanged.end();

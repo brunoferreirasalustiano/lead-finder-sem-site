@@ -22,7 +22,7 @@ O slot natural das 13:07 BRT (2026-12-06 16:07:15Z) foi entregue ao GitHub Actio
 | Pin dispatcher | 5dcd58f33d47768259e95e5c289e2e1a8a72697d | não corresponde à branch nem ao live Render |
 | Merge-base | 414684237f38b7e6d0131b37a50558db2cdcb6b7 | 130 commits main-only / 371 HML-only |
 | Migrations | main 28; HML 77 | 28 basenames comuns idênticos; 49 exclusivos HML |
-| Readiness | GET único em 2026-12-06T18:23Z expirou em 20 s sem body; query de request logs para `/health/ready` entre 18:15–18:25Z não retornou linhas; issue #380 registra um 200 posterior anterior | ingresso e causa NOT_PROVEN |
+| Readiness | GET único em 2026-12-06T18:23Z expirou em 20 s sem body; query de request logs para `/health/ready` entre 18:15–18:25Z não retornou linhas; issue #380 registra HTTP 200 em probe anterior | ingresso e causa NOT_PROVEN |
 | Autorização comercial | último timestamp conhecido 2026-09-25T17:22:29Z | timestamp expirado; configuração atual não lida/renovada |
 
 Fontes: refs Git atualizadas; run 47671067070; issue #380; consulta Render do serviço/deploys; probe único de readiness e consulta de logs filtrados nesta auditoria; auditorias independentes nesta pasta. O timeout sem linha correlacionada não demonstra se a requisição chegou à aplicação. A resposta 200 anterior não demonstra disponibilidade sustentada nem resolve o gate de SHA.

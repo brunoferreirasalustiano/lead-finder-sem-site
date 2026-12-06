@@ -145,7 +145,16 @@ describe('native Daily-6 scheduler control plane', () => {
     expect(workflow).not.toContain('inputs.slot');
     expect(workflow).not.toContain('inputs.request_identity');
     expect(workflow).toContain('Campinas');
-    expect(workflow).toContain('.sent <= 2');
+    const runSlotStart = workflow.indexOf('- name: Run one authenticated native Daily-6 slot');
+    const runSlot = workflow.slice(runSlotStart);
+    const resultValidator = runSlot.indexOf(
+      'scripts/daily6-terminal-result.ts',
+    );
+    expect(resultValidator).toBeGreaterThanOrEqual(0);
+    expect(resultValidator).toBeLessThan(
+      runSlot.indexOf("echo 'daily6_native_slot=PASS'"),
+    );
+    expect(runSlot).not.toContain('or .batchStatus == "BLOCKED"');
     expect(workflow).toContain('HML_COLLECTION_TOKEN');
     expect(workflow).toContain('HML_DATABASE_URL');
     expect(workflow).toContain('DISCOVERY_EXECUTED=true');

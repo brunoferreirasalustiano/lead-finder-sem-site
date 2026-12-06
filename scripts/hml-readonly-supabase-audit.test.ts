@@ -234,6 +234,34 @@ function sqlClientCopies(source: string): string[] {
   return copies;
 }
 
+function sqlClientMetaProgramming(source: string): string[] {
+  const sourceFile = ts.createSourceFile(
+    'hml-readonly-supabase-audit.ts',
+    source,
+    ts.ScriptTarget.Latest,
+    true,
+    ts.ScriptKind.TS,
+  );
+  const blocked = new Set(['Proxy', 'Reflect']);
+  const constructs: string[] = [];
+
+  const visit = (node: ts.Node): void => {
+    if (ts.isIdentifier(node) && blocked.has(node.text)) constructs.push(node.text);
+    if (
+      ts.isPropertyAccessExpression(node) &&
+      ts.isIdentifier(node.expression) &&
+      node.expression.text === 'Object' &&
+      node.name.text === 'getOwnPropertyDescriptor'
+    ) {
+      constructs.push('Object.getOwnPropertyDescriptor');
+    }
+    ts.forEachChild(node, visit);
+  };
+
+  visit(sourceFile);
+  return constructs;
+}
+
 function variableAssignmentForExpression(node: ts.Expression): string {
   let current: ts.Node = node;
   while (current.parent) {
@@ -1123,6 +1151,14 @@ describe('HML read-only database audit contract', () => {
     expect(sqlClientCopies('const clone = { ...sql };')).toEqual(['spread:sql']);
     expect(sqlClientCopies('const clone = { ...connection };')).toEqual(['spread:connection']);
     expect(sqlClientCopies('const clone = Object.assign({}, sql);')).toEqual(['Object.assign']);
+    expect(sqlClientMetaProgramming("const run = Reflect.get(sql, 'unsafe'); run(query);")).toEqual(
+      ['Reflect'],
+    );
+    expect(
+      sqlClientMetaProgramming(
+        "const run = Object.getOwnPropertyDescriptor(sql, 'unsafe')?.value; run(query);",
+      ),
+    ).toEqual(['Object.getOwnPropertyDescriptor']);
     expect(
       postgresClientFactoryAssignments(
         'import postgres from "postgres"; const sql = postgres(url);',
@@ -1228,6 +1264,7 @@ describe('HML read-only database audit contract', () => {
     );
     expect(sqlClientAliases(source)).toEqual([]);
     expect(sqlClientCopies(source)).toEqual([]);
+    expect(sqlClientMetaProgramming(source)).toEqual([]);
     expect(postgresClientFactoryAssignments(source)).toEqual(['sql=postgres']);
     expect(postgresFactoryAliases(source)).toEqual([]);
     expect(postgresReserveAssignments(source)).toEqual(['connection=sql.reserve']);

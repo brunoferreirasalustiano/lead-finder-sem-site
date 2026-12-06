@@ -2,12 +2,12 @@
 
 ## Refs
 
-| Ref | SHA | Arquivos na árvore | Migrations | Estado |
-|---|---|---:|---:|---|
-| origin/main | ceca4649ce091c3bf0272b78faa296a8babd3102 | 363 | 28 | control plane atual |
-| origin/hml/render-supabase-plan-b | bec6b8a25f811338c62fe86562dfb1d3f5e551d6 | 535 | 77 | runtime HML divergente |
-| Render HML live | 163b6aae13d749387c6834da100b1d149b7c01b6 | n/a | n/a | deploy anterior ao HEAD HML |
-| Scheduler pin | 5dcd58f33d47768259e95e5c289e2e1a8a72697d | n/a | n/a | incompatível com HML |
+| Ref | SHA | Blobs/arquivos Git | Entradas da árvore GitHub | Migrations | Estado |
+|---|---|---:|---:|---:|---|
+| origin/main | ceca4649ce091c3bf0272b78faa296a8babd3102 | 363 | 409 | 28 | control plane atual |
+| origin/hml/render-supabase-plan-b | bec6b8a25f811338c62fe86562dfb1d3f5e551d6 | 535 | 587 | 77 | runtime HML divergente |
+| Render HML live | 163b6aae13d749387c6834da100b1d149b7c01b6 | n/a | n/a | n/a | deploy anterior ao HEAD HML |
+| Scheduler pin antigo | 5dcd58f33d47768259e95e5c289e2e1a8a72697d | n/a | n/a | n/a | incompatível com os três refs |
 
 Merge-base: 414684237f38b7e6d0131b37a50558db2cdcb6b7. Commits exclusivos: 130 main-only e 371 HML-only.
 
@@ -18,6 +18,7 @@ Merge-base: 414684237f38b7e6d0131b37a50558db2cdcb6b7. Commits exclusivos: 130 ma
 - Prefixos 0027 e 0028 repetem, mas o runner usa nomes completos lexicográficos e registra o basename inteiro. Não há colisão de basename.
 - HML contém Daily-6, scheduler Supabase, pipeline de coleta/enriquecimento, opportunities WhatsApp/CNPJ e controles de terminalização ausentes em main.
 - A árvore HML adiciona workspaces packages/email e packages/enrichment, resolve nanoid 5.1.16 vs 3.3.20 em main e adiciona tldts/tldts-core. Major upgrade exige compatibilidade/SCA.
+- PR #369 (HEAD `3d5dfd4`) separa `EXPECTED_OPERATIONAL_SHA` (Render live `163b6aa`) de `EXPECTED_HML_BRANCH_SHA` (`bec6b8a`) e verifica ancestry pelo compare API. CI run `47693693820` passou 6/6. A PR continua Draft, bloqueada por thread P2 aberta, não mergeada e não implantada; `main` ainda tem o gate antigo.
 - Documentação das duas branches é histórica e incompatível; não usar snapshots como prova atual.
 
 ## Recomendação
@@ -26,4 +27,4 @@ Não mergear 130/371 commits em bloco. Estabelecer manifesto de release com SHA,
 
 ## Limites
 
-O inventário não é uma revisão linha a linha de 501 commits. Supabase hosted, checksums executados, estado atual de schema/ACL/cron/funções permanecem NOT_PROVEN.
+Os blobs de `git ls-tree` não incluem diretórios; a árvore recursiva da API GitHub inclui entries adicionais. O inventário não é uma revisão linha a linha de 501 commits. Supabase hosted, checksums executados, estado atual de schema/ACL/cron/funções permanecem NOT_PROVEN.

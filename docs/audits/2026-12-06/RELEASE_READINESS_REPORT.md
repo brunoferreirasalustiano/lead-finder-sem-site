@@ -2,13 +2,19 @@
 
 ## PRs funcionais abertas
 
-- #369 Draft, HEAD bd0c93c, base main antiga 38c6fa3, mergeable=false; 6 checks success; workflow egress/enqueue/worker, não read-only.
+- #369 Draft, HEAD 3d5dfd4, base main ceca464; CI run 47693693820 6/6 PASS; separa pin Render live 163b6aa do HEAD HML bec6b8a e valida ancestry. Continua bloqueada por thread P2; contém workflow com egress/enqueue/worker, não é read-only e não foi executada.
 - #377 Draft, HEAD d7d3b78, base HML bec6b8a; CI 47656985784, 7/7 checks success; review independente ausente.
 - #378 Draft, HEAD 763e078, base main ceca464; CI 47665397474, 7 checks success e 1 skipped; review COMMENTED no SHA exato, não é aprovação, e target hosted NOT_PROVEN.
 
+## HML somente leitura
+
+- Render HML service `lead-finder-api-hml` está configurado com auto-deploy desligado; deploy live observado `163b6aae13d749387c6834da100b1d149b7c01b6` (`dep-db4esnrtqb8s73f1t710`), branch configurada `hml/render-supabase-plan-b`.
+- Uma leitura posterior de `GET /health/ready` respondeu HTTP 200 com `status=ready`; o endpoint não devolveu SHA. Isso não comprova que o runtime executa o HEAD HML nem readiness sustentada/cold-start.
+- Nenhuma variável, secret, migration, deploy, restart, provider ou envio foi alterado/executado nesta fase. Supabase hosted segue NOT_PROVEN.
+
 Correção local F-005/F-006: branch `codex/hml-fail-closed-send-stop-20261206` HEAD `0046e527`, dois commits locais além do HML base `bec6b8a`. Build/typecheck/lint e testes Daily-6 81/81 PASS; migration/ACL integration PostgreSQL 16.16 local PASS após aplicar migrations duas vezes. Sem PR, CI remoto, merge ou prova hosted; branch ainda precisa reconciliar lineage com `main` antes de qualquer promoção.
 
-#276 e #221 são PRs documentais históricas abertas. Limite AGENTS: no máximo duas PRs funcionais simultâneas; há três Drafts funcionais. Não abrir nova PR funcional até reconciliar a fila. Patch terminal 05ac970 não tem PR nem CI remoto.
+#276 e #221 são PRs documentais históricas abertas. Limite AGENTS: no máximo duas PRs funcionais simultâneas; há três Drafts funcionais (#369, #377, #378). Não abrir nova PR funcional até reconciliar a fila. Patch terminal 05ac970 não tem PR nem CI remoto.
 
 ## Promoção
 

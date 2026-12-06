@@ -341,9 +341,14 @@ export class TavilyBusinessSearchProvider implements WebSearchEvidenceProvider {
         try {
           payload = await response.json();
         } catch (error) {
-          if (!isJsonSyntaxError(error)) throw error;
           recordResult({ provider: 'TAVILY', outcome: 'FAILED' });
-          throw new EnrichmentError('Tavily response is not valid JSON', 'INVALID_SOURCE_RESPONSE', undefined, 'TAVILY', { failureStage: 'SEARCH_RESPONSE', failureReason: 'INVALID_JSON', httpStatus: response.status, retryable: false });
+          if (isJsonSyntaxError(error)) {
+            throw new EnrichmentError('Tavily response is not valid JSON', 'INVALID_SOURCE_RESPONSE', undefined, 'TAVILY', { failureStage: 'SEARCH_RESPONSE', failureReason: 'INVALID_JSON', httpStatus: response.status, retryable: false });
+          }
+          throw new EnrichmentError('Tavily response body could not be read', 'SOURCE_TEMPORARILY_UNAVAILABLE', undefined, 'TAVILY', {
+            ...classifyTransportFailure(error, 'SEARCH_RESPONSE'),
+            httpStatus: response.status,
+          });
         }
         const parsed = tavilyResponseSchema.safeParse(payload);
         if (!parsed.success) {
@@ -516,9 +521,14 @@ export class CnpjWsBusinessRegistryProvider implements BusinessRegistryProvider 
         try {
           payload = await response.json();
         } catch (error) {
-          if (!isJsonSyntaxError(error)) throw error;
           recordResult({ provider: 'CNPJ_WS', outcome: 'FAILED' });
-          throw new EnrichmentError('CNPJ.ws response is not valid JSON', 'INVALID_SOURCE_RESPONSE', undefined, 'CNPJ_WS', { failureStage: 'REGISTRY_RESPONSE', failureReason: 'INVALID_JSON', httpStatus: response.status, retryable: false });
+          if (isJsonSyntaxError(error)) {
+            throw new EnrichmentError('CNPJ.ws response is not valid JSON', 'INVALID_SOURCE_RESPONSE', undefined, 'CNPJ_WS', { failureStage: 'REGISTRY_RESPONSE', failureReason: 'INVALID_JSON', httpStatus: response.status, retryable: false });
+          }
+          throw new EnrichmentError('CNPJ.ws response body could not be read', 'SOURCE_TEMPORARILY_UNAVAILABLE', undefined, 'CNPJ_WS', {
+            ...classifyTransportFailure(error, 'REGISTRY_RESPONSE'),
+            httpStatus: response.status,
+          });
         }
         const record = parseRegistryPayload(payload, cnpj, locator, this.now(), response.status);
         if (record.cnpj !== cnpj) {

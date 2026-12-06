@@ -27,4 +27,5 @@ describe('discovery one-shot workflow contract', () => {
     expect(workflow).not.toContain("where request_identity = :'request_identity'");
     expect(workflow).not.toMatch(/GMAIL_(ACCESS|REFRESH|CLIENT)|EMAIL_PROVIDER_SECRET/u);
   });
+
 });

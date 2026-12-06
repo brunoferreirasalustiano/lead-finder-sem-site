@@ -82,6 +82,77 @@ describe('enrichment contracts', () => {
     await expect(provider.enrich({ lead: { osmType: 'node', osmId: '2', name: 'X', category: 'saloes-de-beleza', phone: null, whatsapp: null, email: null, website: null, instagram: null, facebook: null, address: null, city: 'Campinas', state: 'SP', latitude: null, longitude: null, isClosed: false } })).rejects.toMatchObject({ code: 'INVALID_SOURCE_RESPONSE', reason: 'INVALID_JSON', httpStatus: 200 });
   });
 
+  it('classifies a response-body timeout at the response stage without exposing the transport error', async () => {
+    const response = new Response('', { status: 200 });
+    vi.spyOn(response, 'json').mockRejectedValue(
+      Object.assign(new Error('private response stream details'), { name: 'AbortError' }),
+    );
+    const provider = new HttpBusinessEnrichmentProvider({
+      endpoint: 'https://enrichment.test', timeoutMs: 100, maxRetries: 0,
+      fetchFn: vi.fn().mockResolvedValue(response),
+    });
+    const failure = await provider.enrich({
+      lead: {
+        osmType: 'node', osmId: 'body-timeout', name: 'X', category: 'saloes-de-beleza',
+        phone: null, whatsapp: null, email: null, website: null, instagram: null, facebook: null,
+        address: null, city: 'Campinas', state: 'SP', latitude: null, longitude: null, isClosed: false,
+      },
+    }).catch((error: unknown) => error);
+
+    expect(failure).toMatchObject({
+      code: 'SOURCE_TEMPORARILY_UNAVAILABLE', provider: 'ENRICHMENT_HTTP', reason: 'TIMEOUT',
+      failureStage: 'ENRICHMENT_RESPONSE', httpStatus: 200, retryable: true,
+    });
+    expect(failure).toBeInstanceOf(EnrichmentError);
+    expect((failure as Error).message).not.toContain('private response stream details');
+  });
+
+  it('classifies response-body network errors as temporary without exposing transport details', async () => {
+    const response = new Response('', { status: 200 });
+    vi.spyOn(response, 'json').mockRejectedValue(new TypeError('private response stream details'));
+    const provider = new HttpBusinessEnrichmentProvider({
+      endpoint: 'https://enrichment.test', timeoutMs: 100, maxRetries: 0,
+      fetchFn: vi.fn().mockResolvedValue(response),
+    });
+    const failure = await provider.enrich({
+      lead: {
+        osmType: 'node', osmId: 'body-network-error', name: 'X', category: 'saloes-de-beleza',
+        phone: null, whatsapp: null, email: null, website: null, instagram: null, facebook: null,
+        address: null, city: 'Campinas', state: 'SP', latitude: null, longitude: null, isClosed: false,
+      },
+    }).catch((error: unknown) => error);
+
+    expect(failure).toMatchObject({
+      code: 'SOURCE_TEMPORARILY_UNAVAILABLE', provider: 'ENRICHMENT_HTTP', reason: 'NETWORK_ERROR',
+      failureStage: 'ENRICHMENT_RESPONSE', httpStatus: 200, retryable: true,
+    });
+    expect(failure).toBeInstanceOf(EnrichmentError);
+    expect((failure as Error).message).not.toContain('private response stream details');
+  });
+
+  it('retries a transient enrichment response-body read failure within the configured bound', async () => {
+    const firstResponse = new Response('', { status: 200 });
+    vi.spyOn(firstResponse, 'json').mockRejectedValueOnce(
+      Object.assign(new Error('private timeout details'), { name: 'AbortError' }),
+    );
+    const fetchFn = vi.fn()
+      .mockResolvedValueOnce(firstResponse)
+      .mockResolvedValueOnce(new Response(JSON.stringify(base), { status: 200 }));
+    const provider = new HttpBusinessEnrichmentProvider({
+      endpoint: 'https://enrichment.test', timeoutMs: 100, maxRetries: 1,
+      fetchFn, sleepFn: () => Promise.resolve(),
+    });
+
+    await expect(provider.enrich({
+      lead: {
+        osmType: 'node', osmId: 'body-timeout-retry', name: 'X', category: 'saloes-de-beleza',
+        phone: null, whatsapp: null, email: null, website: null, instagram: null, facebook: null,
+        address: null, city: 'Campinas', state: 'SP', latitude: null, longitude: null, isClosed: false,
+      },
+    })).resolves.toMatchObject({ identity: { confirmed: true } });
+    expect(fetchFn).toHaveBeenCalledTimes(2);
+  });
+
   it('rejects a successful HTTP response that violates the enrichment result schema', async () => {
     const provider = new HttpBusinessEnrichmentProvider({
       endpoint: 'https://enrichment.test', timeoutMs: 100, maxRetries: 0,

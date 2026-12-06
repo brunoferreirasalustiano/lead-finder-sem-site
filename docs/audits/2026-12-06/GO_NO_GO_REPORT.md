@@ -2,6 +2,8 @@
 
 ## Resultado
 
+Dois runs históricos com `DAILY6_NATIVE_SLOT=PASS` (35509714246 e 35886490177) chegaram ao endpoint `/run-slot`, mas os logs não incluem sent-count, ledger nem prova de Gmail SENT. O status antigo também podia representar `BLOCKED`. Portanto, não declarar que houve envio nem que houve zero envio nesses runs: o efeito comercial histórico permanece NOT_PROVEN.
+
 GO: continuar correções locais isoladas, regressões sintéticas, documentação e consultas HML estritamente read-only.
 NO-GO: deploy/restart, migrations hosted, env/secrets, atualização de pin, executar #369, discovery/provider, run-slot/catch-up, Gmail/WhatsApp ou renovar autorização.
 

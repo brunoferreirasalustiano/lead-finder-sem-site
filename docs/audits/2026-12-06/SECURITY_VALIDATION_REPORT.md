@@ -8,7 +8,8 @@ Revisão parcial de main ceca4649, HML bec6b8a, workflow/PR #369 e migration 007
 
 - P1: main workflow aceita batchStatus COMPLETED ou BLOCKED e então grava daily6_native_slot=PASS, em .github/workflows/daily6-dispatcher.yml:561–566. Patch 05ac970 está publicado em `origin/codex/daily6-terminal-status-gate-20261206`, sem PR associada nem check-runs remotos.
 - P2: PR #369 é workflow_dispatch, mas não read-only: COLLECTION_EGRESS_ENABLED e ENRICHMENT_EGRESS_ENABLED true, Tavily key fornecida, POST /collect, worker e gravações de collection/leads/enrichment. REAL_SEND_ENABLED e REAL_PROVIDERS_ENABLED false; nenhum run observado.
-- P2: PR #369 compartilha concurrency group daily6-dispatcher; uma execução pendente pode ser substituída.
+- P2 em correção: PR #369 compartilha o concurrency group `daily6-dispatcher`; seu HEAD atual adiciona `queue: max`, `cancel-in-progress: false` e teste de contrato para preservar execuções pendentes. Thread P2 de revisão continua aberta; a alteração não foi merged nem validada em execução hosted.
+- P1: os runs históricos 35509714246 e 35886490177 chegaram ao run-slot e registraram status genérico PASS. Os logs não provam Gmail SENT/ledger nem ausência de envio; side effect histórico NOT_PROVEN.
 - P1 operacional: grants/RLS efetivos hosted não foram consultados. HML CI usa PostgreSQL descartável.
 - P2: security-privacy-audit.md e threat model são snapshots antigos, sem alinhar o SHA atual e workflows com egress.
 - P2: migration 0075 limita UPDATE por coluna em SQL de provisioning, mas CI não prova grants atuais do Supabase.

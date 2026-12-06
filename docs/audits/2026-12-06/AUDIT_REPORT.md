@@ -7,10 +7,13 @@ ESCOPO=Fase A com revisões independentes de migrations, release gates, provedor
 HML_WRITE=NOT_RUN
 DEPLOY=NOT_RUN
 DISCOVERY_PROVIDER=NOT_RUN
-GMAIL_SEND=0 observado nos runs examinados; nenhum run comercial foi iniciado nesta auditoria
+GMAIL_CALLS_BY_AUDITOR=0
+HISTORICAL_REAL_EMAILS_SENT=NOT_PROVEN (dois runs antigos alcançaram run-slot, sem logs com sent-count/Gmail SENT/ledger)
 SUPABASE_LIVE_MIGRATIONS=NOT_PROVEN
 
 Os slots naturais de 09:07, 13:07 e 16:07 BRT (runs 47647465275, 47671067070 e 47689444110) chegaram ao GitHub Actions como `workflow_dispatch` do bot; não eram eventos GitHub `schedule`. Todos pararam fail-closed no gate de pin antes de coleta, worker, lote ou Gmail. O pin esperado era 5dcd58f33d47768259e95e5c289e2e1a8a72697d, mas a branch HML estava em bec6b8a25f811338c62fe86562dfb1d3f5e551d6. Portanto esses runs não demonstram uma falha de provider nem de envio e não tiveram processamento comercial.
+
+Dois runs anteriores, 35509714246 (2026-09-20 09:07 BRT) e 35886490177 (2026-09-23 13:07 BRT), concluíram `success`, chegaram à chamada `/internal/daily6/run-slot` e registraram `DAILY6_NATIVE_SLOT=PASS`. No `main` então executado, esse PASS também podia representar batch `BLOCKED`; os logs não fornecem contagens de enviados, ledger nem busca Gmail SENT. Como não há acesso a Gmail/Supabase históricos nesta auditoria, **não está provado se algum email saiu nesses dois runs**. Ausência de contadores no log não equivale a zero envios.
 
 ## Baseline revalidada
 
@@ -23,6 +26,7 @@ Os slots naturais de 09:07, 13:07 e 16:07 BRT (runs 47647465275, 47671067070 e 4
 | Merge-base | 414684237f38b7e6d0131b37a50558db2cdcb6b7 | 130 commits main-only / 371 HML-only |
 | Migrations | main 28; HML 77 | 28 basenames comuns idênticos; 49 exclusivos HML |
 | Readiness | Um GET em 2026-12-06T18:23Z expirou em 20 s sem body; consulta de logs filtrada para 18:15–18:25Z não retornou linha correlacionada. Uma leitura posterior nesta auditoria respondeu HTTP 200 com `status=ready`; o body não informa SHA operacional | disponibilidade observada nessa leitura, mas causa do timeout, correlação e SHA do processo continuam NOT_PROVEN |
+| Sends históricos | runs 35509714246 e 35886490177 chegaram ao endpoint nativo e registraram status genérico PASS, sem contadores nem confirmação Gmail/ledger acessível | quantidade enviada e side effects históricos NOT_PROVEN |
 | Autorização comercial | último timestamp conhecido 2026-09-25T17:22:29Z | timestamp expirado; configuração atual não lida/renovada |
 
 Fontes: refs Git atualizadas; runs 47647465275, 47671067070 e 47689444110; issue #380; consulta Render do serviço/deploys; probe com timeout e leitura posterior de readiness; auditorias independentes nesta pasta. O timeout sem linha correlacionada não demonstra se a requisição chegou à aplicação. A leitura 200 posterior prova somente aquela resposta, não disponibilidade sustentada nem SHA operacional.
@@ -31,7 +35,7 @@ Fontes: refs Git atualizadas; runs 47647465275, 47671067070 e 47689444110; issue
 
 - F-001/P1: três slots pararam antes de discovery por pin incompatível. PR #369 agora separa o SHA do artifact Render (`163b6aa`) do SHA atual da branch HML (`bec6b8a`) e possui CI 6/6 no HEAD `3d5dfd4`; continua Draft, não mergeada nem implantada. O `main` ainda contém o gate antigo.
 - F-002/P1: migration/schema hosted não reconciliado; aplicação, grants, funções e cron Supabase continuam NOT_PROVEN.
-- F-003/P1: workflow principal ainda pode classificar batch BLOCKED como daily6_native_slot=PASS; correção local não está em PR/CI do SHA exato.
+- F-003/P1: o workflow antigo classificou dois runs como `daily6_native_slot=PASS` sem distinguir batch COMPLETED de BLOCKED; correção local publicada em branch separada, ainda sem PR/CI remoto.
 - F-004/P1: a causa histórica de INVALID_SOURCE_RESPONSE não foi identificada empiricamente.
 - F-017/P1: falha de fonte foi mascarada por exit code zero em setembro; código HML atual tem tratamento não-zero testado 9/9, mas Render live não prova conter essa correção.
 - F-005/P1: correção local impede envio de aprovados após FAIL_CLOSED; PostgreSQL 16.16 descartável confirmou migration 0076 repetida e terminalização. Sem PR/CI/HML.
@@ -44,6 +48,7 @@ Fontes: refs Git atualizadas; runs 47647465275, 47671067070 e 47689444110; issue
 - F-014/P1: readiness teve um timeout e uma leitura posterior HTTP 200; causa e correlação não comprovadas.
 - F-015/P1: última autorização conhecida expirou; valor atual não consultado nem renovado.
 - F-016/P1: backup/restore e preservação de supressões sem prova nesta auditoria.
+- F-018/P1: dois runs históricos chegaram ao endpoint nativo mas o log não prova emails enviados nem zero envios; Gmail SENT/ledger históricos não estão acessíveis nesta auditoria.
 
 Detalhes: FINDINGS_REGISTER.md.
 

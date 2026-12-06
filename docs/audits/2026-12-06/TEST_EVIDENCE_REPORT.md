@@ -10,6 +10,7 @@
 | PR #369 | HEAD 3d5dfd4f7624646bb09415ce2d7ec3df7d8d3a45; run 47693693820 | 6/6 jobs PASS | gate de pin split corrigido; PR ainda inclui workflow que grava discovery; não executar |
 | Migration 0075 | CI HML/PG descartável | aplicação repetida e ACL test exercitados | não prova Supabase HML nem lock hosted |
 | Daily6 slots 09:07/13:07/16:07 BRT | runs 47647465275, 47671067070 e 47689444110; `workflow_dispatch` por `lfb-daily6-hml-scheduler[bot]` | todos falharam no gate de pin | não foram eventos GitHub `schedule`; discovery/provider/Gmail foram pulados |
+| Runs históricos com `DAILY6_NATIVE_SLOT=PASS` | 35509714246 (2026-09-20 09:07 BRT), 35886490177 (2026-09-23 13:07 BRT) | ambos chegaram ao run-slot e concluíram success; logs não contêm contagem de enviados, ledger nem prova de Gmail SENT | status antigo também permitia `BLOCKED`; emails enviados/zero enviados NOT_PROVEN, não inferir zero |
 | Restore/concurrency/hosted ACL/no-send endpoint | — | NOT_RUN | continuam gates |
 
 Nenhuma chamada real a provider, Gmail, WhatsApp, discovery ou migration hosted foi feita. A cobertura 93,11% statements / 90,40% branches / 94,07% functions / 96,54% lines pertence ao commit local `4356582`, não ao main nem ao HEAD final `0046e52`. O PostgreSQL 16.16 usado para integração foi local, descartável e parado após os testes; não comprova Supabase HML.

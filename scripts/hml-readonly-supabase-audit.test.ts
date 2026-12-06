@@ -1,0 +1,415 @@
+import { readFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+import {
+  matchesExpectedHmlProject,
+  collectionJobsPoliciesMatchContract,
+  diagnosticConstraintDefinitionMatches,
+  evaluateDatabaseContract,
+  isAuditContractSuccessful,
+  isSafeDatabaseSession,
+  publicCollectionJobsExposureIsAbsent,
+  runtimeRoleAttributesMatchContract,
+  safeFailureResult,
+  summarizeMigrationRegistries,
+} from './hml-readonly-supabase-audit.js';
+
+const workflowPath = fileURLToPath(
+  new URL('../.github/workflows/hml-readonly-database-audit.yml', import.meta.url),
+);
+
+describe('HML read-only database audit contract', () => {
+  it('accepts only the expected HML project reference in a PostgreSQL URL', () => {
+    expect(
+      matchesExpectedHmlProject(
+        'postgresql://lead_finder_discovery_runtime:placeholder@db.ondvzdvlwntrnieodifi.supabase.co:5432/postgres',
+      ),
+    ).toBe(true);
+    expect(
+      matchesExpectedHmlProject(
+        'postgresql://lead_finder_discovery_runtime.ondvzdvlwntrnieodifi:placeholder@aws-0-us-east-1.pooler.supabase.com:6543/postgres',
+      ),
+    ).toBe(true);
+    expect(
+      matchesExpectedHmlProject(
+        'postgresql://lead_finder_discovery_runtime:placeholder@db.ondvzdvlwntrnieodifi.supabase.co.attacker.invalid:5432/postgres',
+      ),
+    ).toBe(false);
+    expect(
+      matchesExpectedHmlProject(
+        'postgresql://lead_finder_discovery_runtime.ondvzdvlwntrnieodifi.attacker:placeholder@aws-0-us-east-1.pooler.supabase.com:6543/postgres',
+      ),
+    ).toBe(false);
+    expect(
+      matchesExpectedHmlProject(
+        'postgresql://lead_finder_discovery_runtime.ondvzdvlwntrnieodifi:placeholder@aws-0-us-east-1.pooler.supabase.com:5433/postgres',
+      ),
+    ).toBe(false);
+    expect(
+      matchesExpectedHmlProject(
+        'postgresql://lead_finder_discovery_runtime.ondvzdvlwntrnieodifi:placeholder@aws-0-us-east-1.pooler.supabase.com:6543/other',
+      ),
+    ).toBe(false);
+    expect(
+      matchesExpectedHmlProject(
+        'postgresql://postgres:placeholder@db.ondvzdvlwntrnieodifi.supabase.co:5432/postgres',
+      ),
+    ).toBe(false);
+    expect(
+      matchesExpectedHmlProject(
+        'postgresql://postgres.ondvzdvlwntrnieodifi:placeholder@aws-0-us-east-1.pooler.supabase.com:6543/postgres',
+      ),
+    ).toBe(false);
+    expect(
+      matchesExpectedHmlProject(
+        'postgresql://postgres:placeholder@db.productionprojectref.supabase.co:5432/postgres',
+      ),
+    ).toBe(false);
+    expect(matchesExpectedHmlProject('not-a-database-url')).toBe(false);
+  });
+
+  it('summarizes registry state without returning migration names or connection details', () => {
+    const report = summarizeMigrationRegistries(
+      [
+        { version: '0074_prior_migration' },
+        { version: '0075_collection_source_failure_diagnostics' },
+      ],
+      [
+        { version: '20261201090000', name: '0074_prior_migration' },
+        { version: '20261205120000', name: '0075_collection_source_failure_diagnostics' },
+        { version: '20261206130000', name: 'external_imported_migration' },
+      ],
+      true,
+      true,
+    );
+
+    expect(report.migration0075Source).toBe('BOTH');
+    expect(report.localOnlyCount).toBe(0);
+    expect(report.supabaseOnlyCount).toBe(1);
+    expect(report.exactNameParity).toBe(false);
+    expect(JSON.stringify(report)).not.toContain('external_imported_migration');
+    expect(JSON.stringify(report)).not.toContain('20261205120000');
+  });
+
+  it('fails migration parity when either registry has duplicate rows', () => {
+    const report = summarizeMigrationRegistries(
+      [
+        { version: '0075_collection_source_failure_diagnostics' },
+        { version: '0075_collection_source_failure_diagnostics' },
+      ],
+      [
+        { version: '20261205120000', name: '0075_collection_source_failure_diagnostics' },
+        { version: '20261205120000', name: '0075_collection_source_failure_diagnostics' },
+      ],
+      true,
+      true,
+    );
+
+    expect(report.localDuplicateRows).toBe(1);
+    expect(report.supabaseDuplicateRows).toBe(1);
+    expect(report.exactNameParity).toBe(false);
+  });
+
+  it('requires exact diagnostic constraint definitions and closed enum values', () => {
+    expect(
+      diagnosticConstraintDefinitionMatches(
+        'collection_jobs_failure_provider_check',
+        "CHECK (((failure_provider IS NULL) OR (failure_provider = ANY (ARRAY['OVERPASS'::text, 'TAVILY'::text, 'CNPJ_WS'::text, 'ENRICHMENT_HTTP'::text, 'UNKNOWN'::text]))))",
+      ),
+    ).toBe(true);
+    expect(
+      diagnosticConstraintDefinitionMatches(
+        'collection_jobs_failure_provider_check',
+        "CHECK (((failure_provider IS NULL) OR true OR (failure_provider = ANY (ARRAY['OVERPASS'::text, 'TAVILY'::text, 'CNPJ_WS'::text, 'ENRICHMENT_HTTP'::text, 'UNKNOWN'::text]))))",
+      ),
+    ).toBe(false);
+    expect(
+      diagnosticConstraintDefinitionMatches(
+        'collection_jobs_failure_http_status_check',
+        'CHECK (((failure_http_status IS NULL) OR ((failure_http_status >= 100) AND (failure_http_status <= 599))))',
+      ),
+    ).toBe(true);
+  });
+
+  it('validates stage, reason, and all-required diagnostic constraint definitions', () => {
+    expect(
+      diagnosticConstraintDefinitionMatches(
+        'collection_jobs_failure_stage_check',
+        "CHECK (((failure_stage IS NULL) OR (failure_stage = ANY (ARRAY['COLLECTION_REQUEST'::text, 'COLLECTION_RESPONSE'::text, 'SEARCH_REQUEST'::text, 'SEARCH_RESPONSE'::text, 'REGISTRY_REQUEST'::text, 'REGISTRY_RESPONSE'::text, 'ENRICHMENT_REQUEST'::text, 'ENRICHMENT_RESPONSE'::text, 'UNKNOWN'::text]))))",
+      ),
+    ).toBe(true);
+    expect(
+      diagnosticConstraintDefinitionMatches(
+        'collection_jobs_failure_reason_check',
+        "CHECK (((failure_reason IS NULL) OR (failure_reason = ANY (ARRAY['HTTP_STATUS_UNEXPECTED'::text, 'INVALID_JSON'::text, 'SCHEMA_MISMATCH'::text, 'REQUIRED_FIELD_MISSING'::text, 'CNPJ_MISMATCH'::text, 'EMPTY_RESULT'::text, 'TIMEOUT'::text, 'NETWORK_ERROR'::text, 'RATE_LIMITED'::text, 'UNKNOWN'::text]))))",
+      ),
+    ).toBe(true);
+    expect(
+      diagnosticConstraintDefinitionMatches(
+        'collection_jobs_failure_stage_check',
+        "CHECK (((failure_stage IS NULL) OR true OR (failure_stage = ANY (ARRAY['COLLECTION_REQUEST'::text, 'UNKNOWN'::text]))))",
+      ),
+    ).toBe(false);
+    expect(
+      diagnosticConstraintDefinitionMatches(
+        'collection_jobs_failure_diagnostic_complete_check',
+        'CHECK ((failure_provider IS NULL AND failure_stage IS NULL AND failure_reason IS NULL AND failure_http_status IS NULL AND failure_retryable IS NULL) OR (failure_provider IS NOT NULL AND failure_stage IS NOT NULL AND failure_reason IS NOT NULL AND failure_retryable IS NOT NULL))',
+      ),
+    ).toBe(true);
+    expect(
+      diagnosticConstraintDefinitionMatches(
+        'collection_jobs_failure_diagnostic_complete_check',
+        'CHECK ((failure_provider IS NULL AND failure_stage IS NULL AND failure_reason IS NULL AND failure_http_status IS NULL AND failure_retryable IS NULL) OR (failure_provider IS NOT NULL AND failure_stage IS NOT NULL AND failure_retryable IS NOT NULL))',
+      ),
+    ).toBe(false);
+  });
+
+  it('fails the database contract closed if any required invariant is false', () => {
+    const passingChecks = Array.from({ length: 18 }, () => true);
+    expect(evaluateDatabaseContract(passingChecks)).toBe('PASS');
+    expect(evaluateDatabaseContract([...passingChecks.slice(0, 8), false])).toBe('NOT_PROVEN');
+    expect(evaluateDatabaseContract([])).toBe('NOT_PROVEN');
+  });
+
+  it('requires TLS verification, a read-only transaction, and the runtime principal', () => {
+    expect(
+      isSafeDatabaseSession({
+        read_only: true,
+        tls: true,
+        discovery_runtime_user: true,
+      }),
+    ).toBe(true);
+    expect(
+      isSafeDatabaseSession({
+        read_only: true,
+        tls: false,
+        discovery_runtime_user: true,
+      }),
+    ).toBe(false);
+    expect(
+      isSafeDatabaseSession({
+        read_only: true,
+        tls: true,
+        discovery_runtime_user: false,
+      }),
+    ).toBe(false);
+    expect(
+      isSafeDatabaseSession({
+        read_only: false,
+        tls: true,
+        discovery_runtime_user: true,
+      }),
+    ).toBe(false);
+  });
+
+  it('requires non-inheriting runtime role attributes and no role membership in either direction', () => {
+    const safeRole = {
+      can_login: true,
+      is_superuser: false,
+      can_create_db: false,
+      can_create_role: false,
+      can_replicate: false,
+      bypasses_rls: false,
+      inherits_privileges: false,
+    };
+    const noMembership = {
+      has_role_membership: false,
+      non_superuser_member_of_runtime_role: false,
+    };
+
+    expect(runtimeRoleAttributesMatchContract(safeRole, noMembership)).toBe(true);
+    expect(
+      runtimeRoleAttributesMatchContract({ ...safeRole, inherits_privileges: true }, noMembership),
+    ).toBe(false);
+    expect(
+      runtimeRoleAttributesMatchContract(safeRole, { ...noMembership, has_role_membership: true }),
+    ).toBe(false);
+    expect(
+      runtimeRoleAttributesMatchContract(safeRole, {
+        ...noMembership,
+        non_superuser_member_of_runtime_role: true,
+      }),
+    ).toBe(false);
+  });
+
+  it('returns success only for completed audits with the scoped collection_jobs contract', () => {
+    expect(
+      isAuditContractSuccessful({
+        auditStatus: 'COMPLETED',
+        collectionJobsContractStatus: 'PASS',
+      }),
+    ).toBe(true);
+    expect(
+      isAuditContractSuccessful({
+        auditStatus: 'COMPLETED',
+        collectionJobsContractStatus: 'NOT_PROVEN',
+      }),
+    ).toBe(false);
+    expect(
+      isAuditContractSuccessful({
+        auditStatus: 'FAIL_CLOSED',
+        collectionJobsContractStatus: 'PASS',
+      }),
+    ).toBe(false);
+  });
+
+  it('fails closed when anon or authenticated has any effective table privilege, including TRUNCATE', () => {
+    expect(
+      publicCollectionJobsExposureIsAbsent({
+        publicHasDirectAccess: false,
+        anonAuthenticatedHaveEffectiveAccess: false,
+        anonAuthenticatedRolesPresent: true,
+      }),
+    ).toBe(true);
+    expect(
+      publicCollectionJobsExposureIsAbsent({
+        publicHasDirectAccess: false,
+        anonAuthenticatedHaveEffectiveAccess: true,
+        anonAuthenticatedRolesPresent: true,
+      }),
+    ).toBe(false);
+    expect(
+      publicCollectionJobsExposureIsAbsent({
+        publicHasDirectAccess: true,
+        anonAuthenticatedHaveEffectiveAccess: false,
+        anonAuthenticatedRolesPresent: true,
+      }),
+    ).toBe(false);
+    expect(
+      publicCollectionJobsExposureIsAbsent({
+        publicHasDirectAccess: false,
+        anonAuthenticatedHaveEffectiveAccess: false,
+        anonAuthenticatedRolesPresent: false,
+      }),
+    ).toBe(false);
+  });
+
+  it('matches the exact approved collection_jobs RLS policies and rejects extras', () => {
+    const policies = [
+      {
+        policyname: 'lead_finder_discovery_runtime_collection_jobs_select',
+        command: 'SELECT',
+        roles: ['lead_finder_discovery_runtime'],
+        using_expression: 'true',
+        check_expression: null,
+      },
+      {
+        policyname: 'lead_finder_discovery_runtime_collection_jobs_insert',
+        command: 'INSERT',
+        roles: ['lead_finder_discovery_runtime'],
+        using_expression: null,
+        check_expression: '(true)',
+      },
+      {
+        policyname: 'lead_finder_discovery_runtime_collection_jobs_update',
+        command: 'UPDATE',
+        roles: ['lead_finder_discovery_runtime'],
+        using_expression: 'true',
+        check_expression: 'true',
+      },
+    ];
+    expect(collectionJobsPoliciesMatchContract(policies)).toBe(true);
+    expect(
+      collectionJobsPoliciesMatchContract([
+        ...policies,
+        {
+          policyname: 'unexpected_public_collection_jobs_policy',
+          command: 'ALL',
+          roles: ['public'],
+          using_expression: 'true',
+          check_expression: 'true',
+        },
+      ]),
+    ).toBe(false);
+  });
+
+  it('reports absent remote registry as not comparable, not as a parity pass', () => {
+    const report = summarizeMigrationRegistries(
+      [{ version: '0075_collection_source_failure_diagnostics' }],
+      [],
+      true,
+      false,
+    );
+
+    expect(report.supabaseRegistryPresent).toBe(false);
+    expect(report.exactNameParity).toBe(false);
+    expect(report.migration0075Source).toBe('LOCAL');
+  });
+
+  it('never includes raw errors in failure summaries', () => {
+    const report = safeFailureResult('REGISTRIES');
+    expect(report).toEqual({
+      auditStatus: 'FAIL_CLOSED',
+      failureStage: 'REGISTRIES',
+      failureClass: 'DATABASE_OR_SCHEMA_CHECK_FAILED',
+      rawErrorIncluded: false,
+      collectionJobsContractStatus: 'NOT_PROVEN',
+      globalRolePrivileges: 'NOT_AUDITED',
+      releaseReadiness: 'NOT_PROVEN',
+      databaseMutations: 0,
+      providerCalls: 0,
+      gmailCalls: 0,
+      whatsappCalls: 0,
+      commercialSends: 0,
+    });
+    expect(JSON.stringify(report)).not.toContain('HML_DATABASE_URL');
+    expect(JSON.stringify(report)).not.toContain('password');
+  });
+
+  it('exposes only a manual main-branch audit and no provider or artifact steps', async () => {
+    const workflow = await readFile(workflowPath, 'utf8');
+    expect(workflow).toMatch(/^on:\s*\r?\n\s+workflow_dispatch:\s*$/m);
+    expect(workflow).not.toMatch(/^\s+(push|pull_request|schedule|repository_dispatch):/m);
+    expect(workflow).toContain("if: github.ref == 'refs/heads/main'");
+    expect(workflow).toContain('permissions:\n  contents: read');
+    expect(workflow).toContain('HML_DATABASE_URL: ${{ secrets.HML_DATABASE_URL }}');
+    expect(workflow).toContain('./node_modules/.bin/tsx scripts/hml-readonly-supabase-audit.ts');
+    expect(workflow).toMatch(/environment:\s+hml-discovery/);
+    expect(workflow.match(/HML_DATABASE_URL:/g)).toHaveLength(1);
+    expect(workflow).toContain('actions/checkout@11d5960a326750d5838078e36cf38b85af677262');
+    expect(workflow).toContain('actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020');
+    expect(workflow).toContain('persist-credentials: false');
+    expect(workflow).toContain('not proven');
+    expect(workflow).not.toMatch(
+      /TAVILY_API_KEY|GMAIL_[A-Z_]*(?:TOKEN|SECRET|CLIENT)|WHATSAPP_[A-Z_]*(?:TOKEN|SECRET)|OVERPASS_[A-Z_]*(?:TOKEN|SECRET)|upload-artifact|artifact:/i,
+    );
+    expect(workflow).not.toContain('set -x');
+  });
+
+  it('forces an explicit read-only transaction and excludes business-row payloads', async () => {
+    const source = await readFile(
+      fileURLToPath(new URL('./hml-readonly-supabase-audit.ts', import.meta.url)),
+      'utf8',
+    );
+    expect(source).toContain('BEGIN TRANSACTION READ ONLY');
+    expect(source).toContain('ROLLBACK');
+    expect(source).toContain("ssl: 'verify-full'");
+    expect(source).toContain("user === 'lead_finder_discovery_runtime'");
+    expect(source).toContain('prepare: false');
+    expect(source).toContain('businessRowsRead: 0');
+    expect(source).toContain('databaseMutations: 0');
+    expect(source).toContain('queueMutations: 0');
+    expect(source).toContain('migrationWrites: 0');
+    expect(source).toContain("registry.kind !== 'r'");
+    expect(source).toContain(
+      "has_table_privilege(role_record.rolname, 'public.collection_jobs', 'TRUNCATE')",
+    );
+    expect(source).toContain(
+      "has_table_privilege(role_record.rolname, 'public.collection_jobs', 'REFERENCES')",
+    );
+    expect(source).toContain(
+      "has_table_privilege(role_record.rolname, 'public.collection_jobs', 'TRIGGER')",
+    );
+    expect(source).toContain('pg_has_role(');
+    expect(source).toContain('non_superuser_member_of_runtime_role');
+    expect(source).toContain('!role.inherits_privileges');
+    expect(source).toContain('serviceRoleBasicCollectionJobsAccess');
+    expect(source).not.toMatch(/SELECT\s+(?:payload|email|phone|address)\s+FROM/i);
+    expect(source).not.toMatch(
+      /connection`\s*(?:INSERT|UPDATE|DELETE|ALTER|GRANT|CREATE|DROP|TRUNCATE|COPY)\b/i,
+    );
+    expect(source).not.toMatch(/console\.(?:error|log)\(error/);
+    expect(source).toContain('isAuditContractSuccessful(result)');
+    expect(source).toContain("globalRolePrivileges: 'NOT_AUDITED'");
+  });
+});

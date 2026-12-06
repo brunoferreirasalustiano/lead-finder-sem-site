@@ -33,9 +33,9 @@ Fontes: refs Git atualizadas; runs 47647465275, 47671067070 e 47689444110; issue
 
 ## Findings prioritários
 
-- F-001/P1: três slots pararam antes de discovery por pin incompatível. PR #369 agora separa o SHA do artifact Render (`163b6aa`) do SHA atual da branch HML (`bec6b8a`) e possui CI 6/6 no HEAD `3d5dfd4`; continua Draft, não mergeada nem implantada. O `main` ainda contém o gate antigo.
+- F-001/P1: três slots pararam antes de discovery por pin incompatível. PR #369 agora separa o SHA do artifact Render (`163b6aa`) do SHA atual da branch HML (`bec6b8a`); HEAD `e0d9682` também acrescenta validador terminal. Testes locais completos/build/lint PASS; smoke descartável PASS e CI principal 6/6 PASS. Continua Draft, não mergeada nem implantada. O `main` ainda contém o gate antigo.
 - F-002/P1: migration/schema hosted não reconciliado; aplicação, grants, funções e cron Supabase continuam NOT_PROVEN.
-- F-003/P1: o workflow antigo classificou dois runs como `daily6_native_slot=PASS` sem distinguir batch COMPLETED de BLOCKED; correção local publicada em branch separada, ainda sem PR/CI remoto.
+- F-003/P1: o workflow antigo classificou dois runs como `daily6_native_slot=PASS` sem distinguir batch COMPLETED de BLOCKED; validador fail-closed agora está integrado à PR #369 HEAD `e0d9682`, com 39 testes focados e suíte completa local PASS. CI remoto 6/6 PASS; a PR permanece Draft.
 - F-004/P1: a causa histórica de INVALID_SOURCE_RESPONSE não foi identificada empiricamente.
 - F-017/P1: falha de fonte foi mascarada por exit code zero em setembro; código HML atual tem tratamento não-zero testado 9/9, mas Render live não prova conter essa correção.
 - F-005/P1: correção local impede envio de aprovados após FAIL_CLOSED; PostgreSQL 16.16 descartável confirmou migration 0076 repetida e terminalização. Sem PR/CI/HML.
@@ -57,7 +57,7 @@ Detalhes: FINDINGS_REGISTER.md.
 | Fase | Status | Evidência/limite |
 |---|---|---|
 | A — auditoria e reconciliação | IN_PROGRESS | branches, migrations Git, PRs, três falhas de pin, provider e qualidade/geografia revalidados; Supabase/backup ainda sem prova |
-| B — correções de código | IN_PROGRESS | patches locais F-005/F-006 validados; F-017 no HML source atual testado 9/9; PR #377 melhora classificação de transporte e CI 7/7, sem provar a causa histórica; LQI/geografia e F-003 seguem sem promoção. Nenhum patch foi implantado |
+| B — correções de código | IN_PROGRESS | patches locais F-005/F-006 validados; F-017 no HML source atual testado 9/9; PR #377 melhora classificação de transporte e CI 7/7, sem provar a causa histórica; validador F-003 integrado à #369, ainda Draft/CI pendente; LQI/geografia sem promoção. Nenhum patch foi implantado |
 | C — banco e infraestrutura | BLOCKED | sem prova hosted atual de migrations/ACL; restore controlado não executado |
 | D — validação integral | IN_PROGRESS | CI de PRs existentes e testes locais parciais; concorrência, restore e hosted smoke não executados |
 | E — recuperação operacional | BLOCKED | nenhum SHA comum aprovado; autorização comercial não renovada |
@@ -70,7 +70,7 @@ Esta auditoria não iniciou deploy/restart, migration hosted, alteração de con
 
 ## Próximos passos
 
-1. Promover o gate de pin corrigido da PR #369 somente após resolver as threads/revisões e confirmar os checks no HEAD exato; manter diagnostic launcher sem execução por agora.
+1. Aguardar CI do HEAD `e0d9682` da PR #369, revisar os checks no SHA exato e manter Draft até revisão independente; manter diagnostic launcher sem execução por agora.
 2. Corrigir no orchestrator HML: FAIL_CLOSED não pode enviar aprovados anteriores; IN_PROGRESS deve parar o slot sem retry.
 3. Adicionar regressão do LQI para bloqueios ausentes, sem presumir uso no Daily-6.
 4. Manter PR #369 Draft e sem dispatch. Separar o ajuste de pin (sem egress) do workflow de diagnóstico, ou redesenhar esse workflow como read-only antes de qualquer execução.

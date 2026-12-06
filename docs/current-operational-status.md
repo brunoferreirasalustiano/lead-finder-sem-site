@@ -13,7 +13,7 @@ Este bloco é a fonte atual. O snapshot histórico começa abaixo e não represe
 | Slots naturais mais recentes | runs 47647465275 (09:07), 47671067070 (13:07) e 47689444110 (16:07 BRT) pararam fail-closed no gate de pin; discovery/provider/Gmail skipped |
 | Readiness | GET em 2026-12-06T18:23Z expirou em 20 s sem body; leitura posterior respondeu HTTP 200 `status=ready`, sem SHA no body; causa, ingress, cold-start e SHA runtime NOT_PROVEN |
 | Runs históricos com run-slot PASS | 35509714246 (2026-09-20) e 35886490177 (2026-09-23) concluíram success e registraram `DAILY6_NATIVE_SLOT=PASS`; como o contrato permitia BLOCKED e não há contagem/Gmail SENT/ledger nos logs, emails enviados ou zero envios = NOT_PROVEN |
-| Correção do pin | PR #369, head 3d5dfd4, CI 6/6 PASS; separa SHA Render `163b6aa` e branch HML `bec6b8a`, verifica ancestry; Draft, bloqueada por thread P2, não mergeada/deployada |
+| Correção do pin e validador terminal | PR #369, head `e0d9682`; separa SHA Render `163b6aa` e branch HML `bec6b8a`, verifica ancestry e rejeita resultado `BLOCKED`/inconsistente antes de `PASS`; 4.781 testes locais passaram, 7 skipped, build/lint PASS; CI `47701947587` 6/6 PASS, smoke descartável `47701947582` PASS; Draft, não mergeada/deployada |
 | Supabase migrations/ACL/scheduler | NOT_PROVEN nesta revalidação; sem conector Supabase disponível |
 | Autorização comercial | último timestamp conhecido expirou em 2026-09-25T17:22:29Z; não renovada |
 | Deploy, migration hosted, provider ou Gmail nesta auditoria | NOT_RUN |

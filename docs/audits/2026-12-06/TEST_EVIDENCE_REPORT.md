@@ -2,18 +2,18 @@
 
 | Alvo | Evidência | Resultado | Limite |
 |---|---|---|---|
-| Patch terminal dispatcher | SHA 05ac9708745159b677737b5af998ba950bdc7eec, publicada em `origin/codex/daily6-terminal-status-gate-20261206` | 28/28 focados; 4.779 pass, 7 skipped; build/typecheck/lint/npm audit PASS | sem PR associada e sem check-runs remotos |
+| Validador de resultado terminal | PR #369 HEAD `e0d9682f731de35c21ef1dcb2258a223348e697d`; commits `c4afdac`/`e0d9682` | 39 testes focados PASS; suíte completa: 4.781 pass, 7 skipped; build e lint PASS | CI `47701947587` 6/6 PASS; smoke descartável `47701947582` PASS; PR Draft |
 | Patch HML failed terminal | commits locais `4356582` + `0046e52` na branch `codex/hml-fail-closed-send-stop-20261206`, base `bec6b8a` | build/typecheck/lint PASS em `0046e52`; 81/81 testes Daily-6; PostgreSQL local 16.16: migrations baseline + duas passagens, runtime grants e `daily6-failed-terminal-outcomes` PASS | suíte completa 5.137 pass/8 skipped e cobertura 93,11% statements pertencem a `4356582`; não rerun no HEAD final; sem CI/PR/hosted migration/deploy |
 | Harness PostgreSQL Windows | commit local `0046e52` | `test:runtime-grants-after-migrations` e integração da migration 0076 PASS em banco descartável UTF-8/local; nenhum batch/job sintético remanescente | instância foi parada; temp artifacts locais retidos; resultado não substitui CI ou HML |
 | PR #377 | HEAD d7d3b786c3f701350ba77449205f3209ef8fcb80, run 47656985784 | sete jobs PASS | não prova causa histórica |
 | PR #378 | HEAD 763e07843642227d690368e7b8d4bef80ff7c9be; CI 47665397474 | sete checks bem-sucedidos, um skipped | review COMMENTED, não é aprovação nem prova hosted target |
-| PR #369 | HEAD 3d5dfd4f7624646bb09415ce2d7ec3df7d8d3a45; run 47693693820 | 6/6 jobs PASS | gate de pin split corrigido; PR ainda inclui workflow que grava discovery; não executar |
+| PR #369 | HEAD `e0d9682f731de35c21ef1dcb2258a223348e697d`; CI `47701947587`, smoke `47701947582` | CI principal 6/6 PASS; smoke PASS; validação local completa PASS | gate de pin split e status terminal fechado; PR ainda inclui workflow que grava discovery; não executar |
 | Migration 0075 | CI HML/PG descartável | aplicação repetida e ACL test exercitados | não prova Supabase HML nem lock hosted |
 | Daily6 slots 09:07/13:07/16:07 BRT | runs 47647465275, 47671067070 e 47689444110; `workflow_dispatch` por `lfb-daily6-hml-scheduler[bot]` | todos falharam no gate de pin | não foram eventos GitHub `schedule`; discovery/provider/Gmail foram pulados |
 | Runs históricos com `DAILY6_NATIVE_SLOT=PASS` | 35509714246 (2026-09-20 09:07 BRT), 35886490177 (2026-09-23 13:07 BRT) | ambos chegaram ao run-slot e concluíram success; logs não contêm contagem de enviados, ledger nem prova de Gmail SENT | status antigo também permitia `BLOCKED`; emails enviados/zero enviados NOT_PROVEN, não inferir zero |
 | Restore/concurrency/hosted ACL/no-send endpoint | — | NOT_RUN | continuam gates |
 
-Nenhuma chamada real a provider, Gmail, WhatsApp, discovery ou migration hosted foi feita. A cobertura 93,11% statements / 90,40% branches / 94,07% functions / 96,54% lines pertence ao commit local `4356582`, não ao main nem ao HEAD final `0046e52`. O PostgreSQL 16.16 usado para integração foi local, descartável e parado após os testes; não comprova Supabase HML.
+Nenhuma chamada real a provider, Gmail, WhatsApp, discovery ou migration hosted foi feita. A suíte completa e build/lint atuais pertencem ao HEAD da PR #369 indicado acima; não provam HML. A cobertura 93,11% statements / 90,40% branches / 94,07% functions / 96,54% lines pertence ao commit local `4356582`, não ao main nem ao HEAD final `0046e52`. O PostgreSQL 16.16 usado para integração foi local, descartável e parado após os testes; não comprova Supabase HML.
 
 ## Propagação de falha do worker (HML source)
 

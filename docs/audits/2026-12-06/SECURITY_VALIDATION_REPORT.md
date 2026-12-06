@@ -6,7 +6,7 @@ Revisão parcial de main ceca4649, HML bec6b8a, workflow/PR #369 e migration 007
 
 ## Findings
 
-- P1: main workflow aceita batchStatus COMPLETED ou BLOCKED e então grava daily6_native_slot=PASS, em .github/workflows/daily6-dispatcher.yml:561–566. Patch 05ac970 está publicado em `origin/codex/daily6-terminal-status-gate-20261206`, sem PR associada nem check-runs remotos.
+- P1 corrigido no código da PR, ainda não promovido: o main workflow não aceitará `BLOCKED` como PASS após a #369 HEAD `e0d9682`; um validador de contrato fechado verifica identidade, contadores, replay, ambiguidade e razão terminal. Testes locais completos/build/lint passaram; smoke descartável `47701947582` PASS e CI `47701947587` 6/6 PASS. O problema continua operacionalmente aberto até revisão independente, merge protegido e promoção autorizada.
 - P2: PR #369 é workflow_dispatch, mas não read-only: COLLECTION_EGRESS_ENABLED e ENRICHMENT_EGRESS_ENABLED true, Tavily key fornecida, POST /collect, worker e gravações de collection/leads/enrichment. REAL_SEND_ENABLED e REAL_PROVIDERS_ENABLED false; nenhum run observado.
 - P2 em correção: PR #369 compartilha o concurrency group `daily6-dispatcher`; seu HEAD atual adiciona `queue: max`, `cancel-in-progress: false` e teste de contrato para preservar execuções pendentes. Thread P2 de revisão continua aberta; a alteração não foi merged nem validada em execução hosted.
 - P1: os runs históricos 35509714246 e 35886490177 chegaram ao run-slot e registraram status genérico PASS. Os logs não provam Gmail SENT/ledger nem ausência de envio; side effect histórico NOT_PROVEN.

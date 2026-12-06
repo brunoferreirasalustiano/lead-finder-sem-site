@@ -18,7 +18,7 @@ Merge-base: 414684237f38b7e6d0131b37a50558db2cdcb6b7. Commits exclusivos: 130 ma
 - Prefixos 0027 e 0028 repetem, mas o runner usa nomes completos lexicográficos e registra o basename inteiro. Não há colisão de basename.
 - HML contém Daily-6, scheduler Supabase, pipeline de coleta/enriquecimento, opportunities WhatsApp/CNPJ e controles de terminalização ausentes em main.
 - A árvore HML adiciona workspaces packages/email e packages/enrichment, resolve nanoid 5.1.16 vs 3.3.20 em main e adiciona tldts/tldts-core. Major upgrade exige compatibilidade/SCA.
-- PR #369 (HEAD `e0d9682`) separa `EXPECTED_OPERATIONAL_SHA` (Render live `163b6aa`) de `EXPECTED_HML_BRANCH_SHA` (`bec6b8a`), verifica ancestry pelo compare API e valida o resultado terminal do run-slot antes de imprimir PASS. Validação local: 4.781 testes passaram, 7 skipped, build/lint PASS; smoke descartável `47701947582` PASS e CI `47701947587` 6/6 PASS. A PR continua Draft, bloqueada por thread P2 aberta, não mergeada e não implantada; `main` ainda tem o gate antigo.
+- PR #369 (HEAD `c4ba642`) separa `EXPECTED_OPERATIONAL_SHA` (Render live `163b6aa`) de `EXPECTED_HML_BRANCH_SHA` (`bec6b8a`), verifica ancestry pelo compare API, valida o resultado terminal antes de imprimir PASS e não registra mapa de motivos de rejeição. 39 testes focados, typecheck/lint PASS local; CI exato 6/6 PASS e smoke descartável PASS. A PR continua Draft, bloqueada por thread P2 aberta, não mergeada e não implantada; `main` ainda tem o gate antigo.
 - Documentação das duas branches é histórica e incompatível; não usar snapshots como prova atual.
 
 ## Recomendação

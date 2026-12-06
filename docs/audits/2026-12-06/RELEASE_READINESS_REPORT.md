@@ -2,7 +2,7 @@
 
 ## PRs funcionais abertas
 
-- #369 Draft, HEAD `e0d9682f731de35c21ef1dcb2258a223348e697d`, base main ceca464; acrescenta validador fechado do resultado terminal, rejeitando `BLOCKED`, identidade/contadores inconsistentes, replay e envio ambíguo antes de emitir `PASS`. Suíte completa 4.781 pass/7 skipped, build e lint PASS localmente; CI `47701947587` 6/6 PASS e smoke descartável `47701947582` PASS. A PR também separa pin Render live 163b6aa do HEAD HML bec6b8a e valida ancestry. Continua Draft, com thread P2 aberta; workflow diagnóstico inclui egress/enqueue/worker, não é read-only e não foi executado.
+- #369 Draft, HEAD `c4ba642ce6117ec795aa7ed5f2c56bac35364a71`, base main ceca464; valida o resultado terminal, omite mapa de rejeições dos logs e separa pin Render live 163b6aa do HEAD HML bec6b8a. 39 testes focados, typecheck/lint PASS local; CI `47702874855` 6/6 PASS e smoke descartável `47702874901` PASS. Continua Draft, com thread P2 aberta; workflow diagnóstico inclui egress/enqueue/worker, não é read-only e não foi executado.
 - #377 Draft, HEAD d7d3b78, base HML bec6b8a; CI 47656985784, 7/7 checks success; review independente ausente.
 - #378 Draft, HEAD 763e078, base main ceca464; CI 47665397474, 7 checks success e 1 skipped; review COMMENTED no SHA exato, não é aprovação, e target hosted NOT_PROVEN.
 

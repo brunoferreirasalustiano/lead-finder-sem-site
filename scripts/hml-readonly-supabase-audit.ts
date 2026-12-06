@@ -652,9 +652,11 @@ async function collectAudit(connectionString: string): Promise<Record<string, un
                 table_wide_update: boolean;
                 can_delete: boolean;
                 can_truncate: boolean;
+                can_use_public_schema: boolean;
               }[]
             >`
             SELECT
+              has_schema_privilege('lead_finder_discovery_runtime', 'public', 'USAGE') AS can_use_public_schema,
               has_table_privilege('lead_finder_discovery_runtime', 'public.collection_jobs', 'SELECT') AS can_select,
               has_table_privilege('lead_finder_discovery_runtime', 'public.collection_jobs', 'INSERT') AS can_insert,
               has_table_privilege('lead_finder_discovery_runtime', 'public.collection_jobs', 'UPDATE') AS table_wide_update,
@@ -832,6 +834,7 @@ async function collectAudit(connectionString: string): Promise<Record<string, un
       diagnosticChecksValidated,
       diagnosticChecksMatchContract,
       runtimeRoleAttributeChecksPass,
+      Boolean(runtimePrivileges?.can_use_public_schema),
       Boolean(runtimePrivileges?.can_select),
       Boolean(runtimePrivileges?.can_insert),
       !tableWideUpdate,
@@ -887,6 +890,7 @@ async function collectAudit(connectionString: string): Promise<Record<string, un
             ),
             roleAttributeChecksPass: runtimeRoleAttributeChecksPass,
             ownsCollectionJobs: runtimeRoleOwnsCollectionJobs,
+            collectionJobsSchemaUsage: Boolean(runtimePrivileges?.can_use_public_schema),
             collectionJobsSelect: Boolean(runtimePrivileges?.can_select),
             collectionJobsInsert: Boolean(runtimePrivileges?.can_insert),
             collectionJobsTableWideUpdate: tableWideUpdate,

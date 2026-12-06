@@ -165,7 +165,7 @@ describe('HML read-only database audit contract', () => {
   });
 
   it('fails the database contract closed if any required invariant is false', () => {
-    const passingChecks = Array.from({ length: 18 }, () => true);
+    const passingChecks = [true, true, true];
     expect(evaluateDatabaseContract(passingChecks)).toBe('PASS');
     expect(evaluateDatabaseContract([...passingChecks.slice(0, 8), false])).toBe('NOT_PROVEN');
     expect(evaluateDatabaseContract([])).toBe('NOT_PROVEN');
@@ -202,7 +202,7 @@ describe('HML read-only database audit contract', () => {
     ).toBe(false);
   });
 
-  it('requires non-inheriting runtime role attributes and no role membership in either direction', () => {
+  it('requires non-inheriting runtime attributes and rejects unexpected membership paths', () => {
     const safeRole = {
       can_login: true,
       is_superuser: false,
@@ -404,6 +404,10 @@ describe('HML read-only database audit contract', () => {
     expect(source).toContain('non_superuser_member_of_runtime_role');
     expect(source).toContain('!role.inherits_privileges');
     expect(source).toContain('serviceRoleBasicCollectionJobsAccess');
+    expect(source).toContain(
+      "has_schema_privilege('lead_finder_discovery_runtime', 'public', 'USAGE')",
+    );
+    expect(source).toContain('collectionJobsSchemaUsage');
     expect(source).not.toMatch(/SELECT\s+(?:payload|email|phone|address)\s+FROM/i);
     expect(source).not.toMatch(
       /connection`\s*(?:INSERT|UPDATE|DELETE|ALTER|GRANT|CREATE|DROP|TRUNCATE|COPY)\b/i,

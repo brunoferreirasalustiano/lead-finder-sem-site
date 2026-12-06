@@ -107,6 +107,29 @@ describe('enrichment contracts', () => {
     expect((failure as Error).message).not.toContain('private response stream details');
   });
 
+  it('classifies response-body network errors as temporary without exposing transport details', async () => {
+    const response = new Response('', { status: 200 });
+    vi.spyOn(response, 'json').mockRejectedValue(new TypeError('private response stream details'));
+    const provider = new HttpBusinessEnrichmentProvider({
+      endpoint: 'https://enrichment.test', timeoutMs: 100, maxRetries: 0,
+      fetchFn: vi.fn().mockResolvedValue(response),
+    });
+    const failure = await provider.enrich({
+      lead: {
+        osmType: 'node', osmId: 'body-network-error', name: 'X', category: 'saloes-de-beleza',
+        phone: null, whatsapp: null, email: null, website: null, instagram: null, facebook: null,
+        address: null, city: 'Campinas', state: 'SP', latitude: null, longitude: null, isClosed: false,
+      },
+    }).catch((error: unknown) => error);
+
+    expect(failure).toMatchObject({
+      code: 'SOURCE_TEMPORARILY_UNAVAILABLE', provider: 'ENRICHMENT_HTTP', reason: 'NETWORK_ERROR',
+      failureStage: 'ENRICHMENT_RESPONSE', httpStatus: 200, retryable: true,
+    });
+    expect(failure).toBeInstanceOf(EnrichmentError);
+    expect((failure as Error).message).not.toContain('private response stream details');
+  });
+
   it('retries a transient enrichment response-body read failure within the configured bound', async () => {
     const firstResponse = new Response('', { status: 200 });
     vi.spyOn(firstResponse, 'json').mockRejectedValueOnce(

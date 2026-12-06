@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { describe, expect, it } from 'vitest';
 
 const workflow = (await readFile(new URL('../../../.github/workflows/discovery-pilot.yml', import.meta.url), 'utf8')).replace(/\r\n/gu, '\n');
+const worker = (await readFile(new URL('../../../apps/worker/src/index.ts', import.meta.url), 'utf8')).replace(/\r\n/gu, '\n');
 
 describe('discovery one-shot workflow contract', () => {
   it('is dispatch-only, exact-SHA pinned, and cannot access Gmail credentials', () => {
@@ -26,5 +27,14 @@ describe('discovery one-shot workflow contract', () => {
     expect(workflow).toContain("where request_identity = '$REQUEST_IDENTITY'");
     expect(workflow).not.toContain("where request_identity = :'request_identity'");
     expect(workflow).not.toMatch(/GMAIL_(ACCESS|REFRESH|CLIENT)|EMAIL_PROVIDER_SECRET/u);
+  });
+
+  it('fails the bounded worker and workflow when collection reports a source failure', () => {
+    expect(worker).toContain("if (outcome === 'COLLECTION_SOURCE_FAILURE') {");
+    expect(worker).toContain('await shutdown(1);');
+    expect(workflow).toContain('set -Eeuo pipefail');
+    expect(workflow).toContain('node apps/worker/dist/index.js 2>&1 | tee worker.log');
+    expect(workflow).toContain("echo 'COLLECTION_STATUS=FAILED'");
+    expect(workflow).toContain("echo 'bounded collection failed closed' >&2");
   });
 });

@@ -175,6 +175,20 @@ describe('Tavily adapter', () => {
     await expect(bodyTimeout.search({ lead })).rejects.toMatchObject({
       code: 'SOURCE_TEMPORARILY_UNAVAILABLE', provider: 'TAVILY', reason: 'TIMEOUT', failureStage: 'SEARCH_RESPONSE', httpStatus: 200, retryable: true,
     });
+
+    const bodyNetworkResponse = new Response('', { status: 200 });
+    vi.spyOn(bodyNetworkResponse, 'json').mockRejectedValue(new TypeError('private response stream details'));
+    const bodyNetwork = new TavilyBusinessSearchProvider({
+      apiKey: 'test', timeoutMs: 50, maxQueries: 1, maxRetries: 0,
+      fetchFn: vi.fn().mockResolvedValue(bodyNetworkResponse),
+    });
+    const bodyNetworkFailure = await bodyNetwork.search({ lead }).catch((error: unknown) => error);
+    expect(bodyNetworkFailure).toMatchObject({
+      code: 'SOURCE_TEMPORARILY_UNAVAILABLE', provider: 'TAVILY', reason: 'NETWORK_ERROR',
+      failureStage: 'SEARCH_RESPONSE', httpStatus: 200, retryable: true,
+    });
+    expect(bodyNetworkFailure).toBeInstanceOf(EnrichmentError);
+    expect((bodyNetworkFailure as Error).message).not.toContain('private response stream details');
   });
 
   it('retries a transient response-body read failure within the configured bound', async () => {
@@ -506,6 +520,21 @@ describe('CNPJ.ws adapter and composite', () => {
     });
     expect(bodyTimeoutFailure).toBeInstanceOf(EnrichmentError);
     expect((bodyTimeoutFailure as Error).message).not.toContain('private response stream details');
+
+    const bodyNetworkResponse = new Response('', { status: 200 });
+    vi.spyOn(bodyNetworkResponse, 'json').mockRejectedValue(new TypeError('private response stream details'));
+    const bodyNetwork = new CnpjWsBusinessRegistryProvider({
+      timeoutMs: 50, maxRpm: 60, maxRetries: 0,
+      fetchFn: vi.fn().mockResolvedValue(bodyNetworkResponse),
+      sleepFn: () => Promise.resolve(),
+    });
+    const bodyNetworkFailure = await bodyNetwork.lookup('12345678000195').catch((error: unknown) => error);
+    expect(bodyNetworkFailure).toMatchObject({
+      code: 'SOURCE_TEMPORARILY_UNAVAILABLE', provider: 'CNPJ_WS', reason: 'NETWORK_ERROR',
+      failureStage: 'REGISTRY_RESPONSE', httpStatus: 200, retryable: true,
+    });
+    expect(bodyNetworkFailure).toBeInstanceOf(EnrichmentError);
+    expect((bodyNetworkFailure as Error).message).not.toContain('private response stream details');
   });
 
   it('retries a transient CNPJ.ws response-body read failure within the configured bound', async () => {

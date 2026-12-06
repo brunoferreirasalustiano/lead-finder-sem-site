@@ -84,7 +84,7 @@ describe('native Daily-6 scheduler authorization gate', () => {
       '"$GITHUB_WORKSPACE/hml-worker/node_modules/.bin/tsx"',
     );
     const workerBuild = workflow.indexOf('- name: Build the bounded discovery worker');
-    const passMarker = workflow.indexOf("echo 'daily6_native_slot=PASS'");
+    const passMarker = workflow.indexOf("echo 'DAILY6_API_RESULT=PASS'");
     expect(workerBuild).toBeGreaterThanOrEqual(0);
     expect(terminalValidation).toBeGreaterThan(workerBuild);
     expect(terminalValidation).toBeGreaterThanOrEqual(0);
@@ -222,7 +222,7 @@ describe('native Daily-6 scheduler authorization gate', () => {
     const runSlot = workflow.slice(runSlotStart);
     const validation = runSlot.indexOf('scripts/daily6-terminal-result.ts');
     const summary = runSlot.indexOf('DAILY6_REPORT=');
-    const success = runSlot.indexOf("echo 'daily6_native_slot=PASS'");
+    const success = runSlot.indexOf("echo 'DAILY6_API_RESULT=PASS'");
 
     expect(validation).toBeGreaterThanOrEqual(0);
     expect(summary).toBeGreaterThan(validation);

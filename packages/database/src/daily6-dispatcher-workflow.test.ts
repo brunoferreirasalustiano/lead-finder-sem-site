@@ -152,7 +152,7 @@ describe('native Daily-6 scheduler control plane', () => {
     );
     expect(resultValidator).toBeGreaterThanOrEqual(0);
     expect(resultValidator).toBeLessThan(
-      runSlot.indexOf("echo 'daily6_native_slot=PASS'"),
+      runSlot.indexOf("echo 'DAILY6_API_RESULT=PASS'"),
     );
     expect(runSlot).not.toContain('or .batchStatus == "BLOCKED"');
     expect(workflow).toContain('HML_COLLECTION_TOKEN');

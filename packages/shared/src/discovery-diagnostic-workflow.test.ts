@@ -1,9 +1,75 @@
+import { spawnSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { describe, expect, it } from 'vitest';
 
 const workflow = (await readFile(new URL('../../../.github/workflows/discovery-diagnostic.yml', import.meta.url), 'utf8')).replace(/\r\n/gu, '\n');
 
 describe('discovery diagnostic workflow contract', () => {
+  it('limits secret-bearing dispatches to main and the first workflow attempt', () => {
+    expect(workflow).toContain("if: ${{ github.ref == 'refs/heads/main' && github.run_attempt == 1 && github.actor == 'brunoferreirasalustiano' }}");
+    expect(workflow).toContain('test "$GITHUB_REF" = \'refs/heads/main\'');
+    expect(workflow).toContain('test "${GITHUB_RUN_ATTEMPT:-1}" = \'1\'');
+    expect(workflow).toContain('test "$GITHUB_ACTOR" = \'brunoferreirasalustiano\'');
+  });
+
+  it('validates the allowlisted HML API host and database project before credential use', () => {
+    const guardStart = workflow.indexOf('- name: Validate trusted dispatch ref and HML targets before any credentialed call');
+    const checkout = workflow.indexOf('- name: Checkout exact deployed SHA');
+    const firstBearer = workflow.indexOf('Authorization: Bearer $HML_COLLECTION_TOKEN');
+    const firstDatabaseConnection = workflow.indexOf('psql "$DATABASE_URL"');
+    expect(guardStart).toBeGreaterThanOrEqual(0);
+    expect(checkout).toBeGreaterThan(guardStart);
+    expect(firstBearer).toBeGreaterThan(guardStart);
+    expect(firstDatabaseConnection).toBeGreaterThan(guardStart);
+    expect(workflow).toContain("'https://lead-finder-api-hml.onrender.com'");
+    expect(workflow).toContain("const expectedProjectRef = 'ondvzdvlwntrnieodifi'");
+    const guard = workflow.slice(guardStart, checkout);
+    expect(guard).toContain('HML_API_TARGET=REJECTED');
+    expect(guard).not.toContain('curl ');
+    expect(guard).not.toContain('psql ');
+
+    const start = workflow.indexOf("node --input-type=module <<'HML_TARGET_GUARD'");
+    const end = workflow.indexOf('\n          HML_TARGET_GUARD', start);
+    expect(start).toBeGreaterThan(guardStart);
+    expect(end).toBeGreaterThan(start);
+    const scriptStart = workflow.indexOf('\n', start) + 1;
+    const script = workflow
+      .slice(scriptStart, end)
+      .split('\n')
+      .map((line) => line.replace(/^ {10}/u, ''))
+      .join('\n');
+
+    const validate = (databaseUrl: string) =>
+      spawnSync(process.execPath, ['--input-type=module', '-e', script], {
+        encoding: 'utf8',
+        env: { PATH: process.env['PATH'], DATABASE_URL: databaseUrl },
+      });
+
+    const validDirect = validate(
+      'postgresql://lead_finder_discovery_runtime:synthetic@db.ondvzdvlwntrnieodifi.supabase.co:5432/postgres',
+    );
+    const validPooler = validate(
+      'postgresql://lead_finder_discovery_runtime.ondvzdvlwntrnieodifi:synthetic@aws-0-us-east-1.pooler.supabase.com:6543/postgres',
+    );
+    const wrongProject = validate(
+      'postgresql://lead_finder_discovery_runtime:synthetic@db.otherref.supabase.co:5432/postgres',
+    );
+    const wrongRole = validate(
+      'postgresql://postgres:synthetic@db.ondvzdvlwntrnieodifi.supabase.co:5432/postgres',
+    );
+    const queryOverride = validate(
+      'postgresql://lead_finder_discovery_runtime:synthetic@db.ondvzdvlwntrnieodifi.supabase.co:5432/postgres?user=postgres',
+    );
+
+    expect(validDirect.status).toBe(0);
+    expect(validPooler.status).toBe(0);
+    expect(wrongProject.status).not.toBe(0);
+    expect(wrongRole.status).not.toBe(0);
+    expect(queryOverride.status).not.toBe(0);
+    expect(String(wrongProject.stderr)).not.toContain('otherref');
+    expect(String(wrongRole.stderr)).not.toContain('postgres:synthetic');
+  });
+
   it('is manual, exact-SHA bound, non-commercial, and bounded', () => {
     expect(workflow).toContain('workflow_dispatch:');
     expect(workflow).not.toContain('schedule:');
@@ -46,6 +112,7 @@ describe('discovery diagnostic workflow contract', () => {
     expect(workflow).not.toContain('PII_SAFE_TELEMETRY=PASS');
     expect(workflow).not.toMatch(/secrets\.GMAIL|secrets\.WHATSAPP/u);
     expect(workflow).not.toContain('daily6-v1');
+    expect(workflow).toContain("echo 'DIAGNOSTIC_TARGET_GUARD=PASS'");
 
     const identityGeneration = workflow.indexOf('Generate isolated diagnostic identity');
     const configValidation = workflow.indexOf('Validate bounded worker configuration before enqueue');

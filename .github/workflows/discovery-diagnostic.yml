@@ -43,6 +43,7 @@ concurrency:
 
 jobs:
   diagnostic:
+    if: ${{ github.ref == 'refs/heads/main' && github.run_attempt == 1 && github.actor == 'brunoferreirasalustiano' }}
     runs-on: ubuntu-latest
     environment: hml-discovery
     timeout-minutes: 30
@@ -72,6 +73,55 @@ jobs:
       SHADOW_MODE_ENABLED: 'true'
 
     steps:
+      - name: Validate trusted dispatch ref and HML targets before any credentialed call
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          test "$GITHUB_REF" = 'refs/heads/main'
+          test "${GITHUB_RUN_ATTEMPT:-1}" = '1'
+          test "$GITHUB_ACTOR" = 'brunoferreirasalustiano'
+          case "$HML_API_URL" in
+            'https://lead-finder-api-hml.onrender.com'|'https://lead-finder-api-hml.onrender.com/')
+              printf '%s\n' 'HML_API_URL=https://lead-finder-api-hml.onrender.com' >> "$GITHUB_ENV"
+              ;;
+            *)
+              echo 'HML_API_TARGET=REJECTED' >&2
+              exit 1
+              ;;
+          esac
+          if ! node --input-type=module <<'HML_TARGET_GUARD'
+          const expectedProjectRef = 'ondvzdvlwntrnieodifi';
+          let valid = false;
+          try {
+            const target = new URL(process.env.DATABASE_URL ?? '');
+            const username = decodeURIComponent(target.username).toLowerCase();
+            const host = target.hostname.toLowerCase();
+            const directHost = host === `db.${expectedProjectRef}.supabase.co`;
+            const poolerHost = /^[a-z0-9-]+\.pooler\.supabase\.com$/.test(host);
+            const directRole = username === 'lead_finder_discovery_runtime';
+            const poolerRole = username === `lead_finder_discovery_runtime.${expectedProjectRef}`;
+            const allowedPort = ['', '5432', '6543'].includes(target.port);
+            valid =
+              ['postgres:', 'postgresql:'].includes(target.protocol) &&
+              !target.search &&
+              !target.hash &&
+              allowedPort &&
+              decodeURIComponent(target.pathname) === '/postgres' &&
+              ((directHost && directRole) || (poolerHost && poolerRole));
+          } catch {
+            valid = false;
+          }
+          if (!valid) {
+            console.error('HML_DATABASE_TARGET=REJECTED');
+            process.exit(1);
+          }
+          console.log('HML_DATABASE_TARGET=CONFIRMED');
+          HML_TARGET_GUARD
+          then
+            exit 1
+          fi
+          echo 'DIAGNOSTIC_TARGET_GUARD=PASS'
+
       - name: Checkout exact deployed SHA
         uses: actions/checkout@v4
         with:

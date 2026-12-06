@@ -63,9 +63,18 @@ describe('native Daily-6 scheduler authorization gate', () => {
     expect(workflow).toContain('correlation_id:');
     expect(workflow).toContain('dispatch_nonce:');
     expect(workflow).toContain('test "$sha" = "$EXPECTED_OPERATIONAL_SHA"');
-    expect(workflow).toContain('test "$remote_sha" = "$EXPECTED_SHA"');
+    expect(workflow).toContain('test "$remote_sha" = "$EXPECTED_BRANCH_SHA"');
+    expect(workflow).toContain(
+      'EXPECTED_HML_BRANCH_SHA: bec6b8a25f811338c62fe86562dfb1d3f5e551d6',
+    );
     expect(workflow).toContain(
       'EXPECTED_OPERATIONAL_SHA: 163b6aae13d749387c6834da100b1d149b7c01b6',
+    );
+    expect(workflow).toContain(
+      'compare/$EXPECTED_OPERATIONAL_SHA...$EXPECTED_BRANCH_SHA',
+    );
+    expect(workflow).toContain(
+      '[[ "$comparison_status" == "ahead" || "$comparison_status" == "identical" ]]',
     );
     expect(workflow).toContain('Campinas');
     expect(workflow).toContain('.sent <= 2');

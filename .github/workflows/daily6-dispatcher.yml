@@ -30,7 +30,9 @@ concurrency:
   cancel-in-progress: false
 
 env:
+  # Render auto-deploy is disabled, so the live artifact can lag the reviewed HML branch.
   EXPECTED_OPERATIONAL_SHA: 163b6aae13d749387c6834da100b1d149b7c01b6
+  EXPECTED_HML_BRANCH_SHA: bec6b8a25f811338c62fe86562dfb1d3f5e551d6
   HML_BRANCH: hml/render-supabase-plan-b
 
 jobs:
@@ -135,14 +137,23 @@ jobs:
             echo "category=$category"
           } >> "$GITHUB_OUTPUT"
 
-      - name: Verify HML branch remains pinned to approved SHA
+      - name: Verify HML branch and operational SHA lineage
         shell: bash
         env:
-          EXPECTED_SHA: ${{ steps.slot.outputs.sha }}
+          EXPECTED_BRANCH_SHA: ${{ env.EXPECTED_HML_BRANCH_SHA }}
+          EXPECTED_OPERATIONAL_SHA: ${{ env.EXPECTED_OPERATIONAL_SHA }}
+          GH_TOKEN: ${{ github.token }}
+          GH_PROMPT_DISABLED: '1'
         run: |
           set -Eeuo pipefail
           remote_sha="$(git ls-remote origin "refs/heads/$HML_BRANCH" | awk '{print $1}')"
-          test "$remote_sha" = "$EXPECTED_SHA"
+          [[ "$EXPECTED_BRANCH_SHA" =~ ^[0-9a-fA-F]{40}$ ]]
+          [[ "$EXPECTED_OPERATIONAL_SHA" =~ ^[0-9a-fA-F]{40}$ ]]
+          test "$remote_sha" = "$EXPECTED_BRANCH_SHA"
+          comparison_status="$(gh api \
+            "repos/$GITHUB_REPOSITORY/compare/$EXPECTED_OPERATIONAL_SHA...$EXPECTED_BRANCH_SHA" \
+            --jq '.status')"
+          [[ "$comparison_status" == "ahead" || "$comparison_status" == "identical" ]]
 
       - name: Verify Daily-6 operational authorization gate
         shell: bash

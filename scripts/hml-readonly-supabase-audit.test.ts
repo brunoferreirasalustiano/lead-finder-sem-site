@@ -128,31 +128,14 @@ function dynamicExecutionEscapes(source: string): string[] {
     if (ts.isIdentifier(node) && ['eval', 'Function', 'AsyncFunction'].includes(node.text)) {
       loaders.push('dynamic-code-execution');
     }
-    const callMethod =
-      ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)
-        ? node.expression.name.text
-        : ts.isCallExpression(node) &&
-            ts.isElementAccessExpression(node.expression) &&
-            node.expression.argumentExpression
-          ? staticPropertyName(node.expression.argumentExpression)
-          : undefined;
-    if (
-      callMethod === 'getBuiltinModule' &&
-      ts.isCallExpression(node) &&
-      node.arguments.some((argument) =>
-        ts.isStringLiteral(argument) || ts.isNoSubstitutionTemplateLiteral(argument)
-          ? argument.text === 'vm' || argument.text === 'node:vm'
-          : false,
-      )
-    ) {
-      loaders.push('node-vm');
-    }
     const propertyName = ts.isPropertyAccessExpression(node)
       ? node.name.text
       : ts.isElementAccessExpression(node) && node.argumentExpression
         ? staticPropertyName(node.argumentExpression)
         : undefined;
-    if (
+    if (propertyName === 'getBuiltinModule') {
+      loaders.push('node-vm');
+    } else if (
       propertyName &&
       (vmExecutionMethods.has(propertyName) ||
         propertyName === 'constructor' ||
@@ -161,6 +144,9 @@ function dynamicExecutionEscapes(source: string): string[] {
       loaders.push(
         vmExecutionMethods.has(propertyName) ? 'vm-execution' : 'dynamic-code-execution',
       );
+    }
+    if (ts.isIdentifier(node) && node.text === 'getBuiltinModule') {
+      loaders.push('node-vm');
     }
     if (
       (ts.isCallExpression(node) || ts.isNewExpression(node)) &&
@@ -1571,6 +1557,19 @@ describe('HML read-only database audit contract', () => {
     );
     expect(dynamicExecutionEscapes("process.getBuiltinModule('node:vm')")).toEqual(['node-vm']);
     expect(dynamicExecutionEscapes("process['getBuiltinModule']('node:vm')")).toEqual(['node-vm']);
+    expect(
+      dynamicExecutionEscapes(
+        "const load = process['getBuiltinModule']; const vm = load('node:vm');",
+      ),
+    ).toEqual(['node-vm']);
+    expect(
+      dynamicExecutionEscapes(
+        "const get = process.getBuiltinModule; const vm = get('node:vm'); const method = 'runInNewContext'; vm[method]('code');",
+      ),
+    ).toEqual(['node-vm']);
+    expect(
+      dynamicExecutionEscapes("const { getBuiltinModule: load } = process; load('node:vm');"),
+    ).toEqual(['node-vm']);
     expect(dynamicExecutionEscapes("vm.runInNewContext('code')")).toEqual(['vm-execution']);
     expect(dynamicExecutionEscapes("vm['runInThisContext']('code')")).toEqual(['vm-execution']);
     expect(

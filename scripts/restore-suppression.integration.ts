@@ -9,8 +9,12 @@ import { reconcile } from './restore-suppression/apply.js';
 import { loadManifest, validateManifestValue } from './restore-suppression/validate.js';
 import { verifyReconciliation } from './restore-suppression/verify.js';
 import { sha256 } from './restore-suppression/canonical.js';
+import { assertDisposableRestoreTestTarget } from '../packages/database/src/restore-suppression-test-target.js';
 
-const url=process.env['DATABASE_URL']; if(!url)throw new Error('DATABASE_URL_REQUIRED');
+const url = assertDisposableRestoreTestTarget(
+  process.env['DATABASE_URL'],
+  process.env['RESTORE_SUPPRESSION_TEST_ALLOW_DESTRUCTIVE'],
+);
 const run=(command:string,args:string[])=>new Promise<void>((resolve,reject)=>{const child=spawn(command,args,{stdio:['ignore','ignore','pipe'],env:process.env});let error='';child.stderr.on('data',(data)=>error+=String(data).replace(/postgres(?:ql)?:\/\/[^\s]+/giu,'postgresql://***'));child.on('exit',(code)=>code===0?resolve():reject(new Error(`${command}_FAILED:${code}:${error.slice(0,300)}`)));});
 const temp=await mkdtemp(join(tmpdir(),'restore-suppression-')); const dump=join(temp,'old.dump'); const manifestPath=join(temp,'manifest.json');
 const postgresServiceContainerId=process.env['POSTGRES_SERVICE_CONTAINER_ID']; const serviceDump='/tmp/restore-suppression-ci.dump';

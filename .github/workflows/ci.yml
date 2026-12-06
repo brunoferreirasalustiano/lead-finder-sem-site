@@ -228,6 +228,7 @@ jobs:
       - name: Run restore suppression reconciliation on PostgreSQL 16
         env:
           POSTGRES_SERVICE_CONTAINER_ID: ${{ job.services.postgres.id }}
+          RESTORE_SUPPRESSION_TEST_ALLOW_DESTRUCTIVE: 'true'
         run: npm run test:restore-suppression
       - name: Run deterministic integration — first pass
         run: npm run test:integration

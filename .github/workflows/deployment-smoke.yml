@@ -16,7 +16,6 @@ on:
       - '.github/workflows/deployment-smoke.yml'
 permissions:
   contents: read
-  statuses: write
 concurrency:
   group: deployment-smoke-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -24,16 +23,27 @@ jobs:
   first-and-update-deploy:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v4
-        with: { fetch-depth: 0 }
+        with:
+          fetch-depth: 0
+          persist-credentials: false
       - name: Run disposable production deployment smoke
         run: scripts/production-deploy-smoke.sh
+
+  publish-post-merge-status:
+    if: github.event_name == 'push' && always()
+    needs: first-and-update-deploy
+    runs-on: ubuntu-latest
+    permissions:
+      statuses: write
+    steps:
       - name: Publish post-merge smoke status
-        if: always() && github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
-          JOB_STATUS: ${{ job.status }}
+          JOB_STATUS: ${{ needs.first-and-update-deploy.result }}
         run: |
           state=failure
           description='Deployment smoke failed'

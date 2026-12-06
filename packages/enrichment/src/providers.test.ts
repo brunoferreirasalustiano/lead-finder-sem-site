@@ -131,6 +131,22 @@ describe('Tavily adapter', () => {
     }
   });
 
+  it('does not retry an unclassified Tavily response-body failure', async () => {
+    const response = new Response('', { status: 200 });
+    vi.spyOn(response, 'json').mockRejectedValue(new Error('private opaque body-reader details'));
+    const fetchFn = vi.fn().mockResolvedValue(response);
+    const provider = new TavilyBusinessSearchProvider({
+      apiKey: 'test', timeoutMs: 50, maxQueries: 1, maxRetries: 2,
+      fetchFn, sleepFn: () => Promise.resolve(),
+    });
+
+    await expect(provider.search({ lead })).rejects.toMatchObject({
+      code: 'SOURCE_TEMPORARILY_UNAVAILABLE', provider: 'TAVILY', reason: 'UNKNOWN',
+      failureStage: 'SEARCH_RESPONSE', httpStatus: 200, retryable: false,
+    });
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+  });
+
   it('reports an empty Tavily result list as a valid empty result, not a malformed response', async () => {
     const provider = new TavilyBusinessSearchProvider({
       apiKey: 'test', timeoutMs: 50, maxQueries: 1,
@@ -535,6 +551,22 @@ describe('CNPJ.ws adapter and composite', () => {
     });
     expect(bodyNetworkFailure).toBeInstanceOf(EnrichmentError);
     expect((bodyNetworkFailure as Error).message).not.toContain('private response stream details');
+  });
+
+  it('does not retry an unclassified CNPJ.ws response-body failure', async () => {
+    const response = new Response('', { status: 200 });
+    vi.spyOn(response, 'json').mockRejectedValue(new Error('private opaque body-reader details'));
+    const fetchFn = vi.fn().mockResolvedValue(response);
+    const provider = new CnpjWsBusinessRegistryProvider({
+      timeoutMs: 50, maxRpm: 60, maxRetries: 2,
+      fetchFn, sleepFn: () => Promise.resolve(),
+    });
+
+    await expect(provider.lookup('12345678000195')).rejects.toMatchObject({
+      code: 'SOURCE_TEMPORARILY_UNAVAILABLE', provider: 'CNPJ_WS', reason: 'UNKNOWN',
+      failureStage: 'REGISTRY_RESPONSE', httpStatus: 200, retryable: false,
+    });
+    expect(fetchFn).toHaveBeenCalledTimes(1);
   });
 
   it('retries a transient CNPJ.ws response-body read failure within the configured bound', async () => {

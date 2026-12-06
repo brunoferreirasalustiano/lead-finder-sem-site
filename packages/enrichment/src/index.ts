@@ -127,13 +127,16 @@ export type ProviderCallAccountingEntry = {
 export const classifyTransportFailure = (
   error: unknown,
   failureStage: SourceFailureStage,
-): SourceFailureDiagnosticInput => ({
-  failureStage,
-  failureReason: error instanceof Error && ['AbortError', 'TimeoutError'].includes(error.name)
-    ? 'TIMEOUT'
-    : 'NETWORK_ERROR',
-  retryable: true,
-});
+): SourceFailureDiagnosticInput => {
+  const timedOut = error instanceof Error && ['AbortError', 'TimeoutError'].includes(error.name);
+  const networkFailure = error instanceof TypeError;
+
+  return {
+    failureStage,
+    failureReason: timedOut ? 'TIMEOUT' : networkFailure ? 'NETWORK_ERROR' : 'UNKNOWN',
+    retryable: timedOut || networkFailure,
+  };
+};
 
 const isJsonSyntaxError = (error: unknown): boolean => error instanceof SyntaxError;
 
@@ -212,6 +215,22 @@ export class EnrichmentError extends Error {
     if (this.diagnostic.httpStatus !== undefined) this.httpStatus = this.diagnostic.httpStatus;
   }
 }
+
+export const getNonRetryableEnrichmentError = (
+  error: unknown,
+  failureStage: SourceFailureStage,
+  provider: ProviderCallProvider,
+  safeMessage: string,
+): EnrichmentError | undefined => {
+  if (error instanceof EnrichmentError) {
+    return !error.retryable || error.code === 'INVALID_SOURCE_RESPONSE' ? error : undefined;
+  }
+
+  const diagnostic = classifyTransportFailure(error, failureStage);
+  return diagnostic.retryable
+    ? undefined
+    : new EnrichmentError(safeMessage, 'SOURCE_TEMPORARILY_UNAVAILABLE', undefined, provider, diagnostic);
+};
 
 export interface BusinessContactEnrichmentProvider {
   readonly name: string;
@@ -323,7 +342,13 @@ export class HttpBusinessEnrichmentProvider implements BusinessContactEnrichment
       } catch (error) {
         if (!resultRecorded) recordResult({ provider: 'ENRICHMENT_HTTP', outcome: 'FAILED' });
         lastError = error;
-        if (error instanceof EnrichmentError && error.code === 'INVALID_SOURCE_RESPONSE') throw error;
+        const terminalError = getNonRetryableEnrichmentError(
+          error,
+          'ENRICHMENT_REQUEST',
+          'ENRICHMENT_HTTP',
+          'Enrichment provider failure could not be safely retried',
+        );
+        if (terminalError) throw terminalError;
       } finally {
         clearTimeout(timer);
       }

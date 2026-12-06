@@ -3,6 +3,7 @@ import { getDomainWithoutSuffix } from 'tldts';
 import type { NormalizedLead } from '@lead-finder/shared';
 import {
   EnrichmentError,
+  getNonRetryableEnrichmentError,
   classifyTransportFailure,
   isPublicSourceLocator,
   isBusinessEmailAddress,
@@ -374,6 +375,13 @@ export class TavilyBusinessSearchProvider implements WebSearchEvidenceProvider {
       } catch (error) {
         if (!resultRecorded) recordResult({ provider: 'TAVILY', outcome: 'FAILED' });
         lastError = error;
+        const terminalError = getNonRetryableEnrichmentError(
+          error,
+          'SEARCH_REQUEST',
+          'TAVILY',
+          'Tavily failure could not be safely retried',
+        );
+        if (terminalError) throw terminalError;
         if (error instanceof EnrichmentError && error.code === 'TAVILY_RATE_LIMITED') {
           const maxWaitMs = Math.max(0, this.options.rateLimitRecoveryMaxWaitMs ?? 0);
           if (attempt < maxRetries && error.retryAfterSeconds !== undefined && maxWaitMs > 0) {
@@ -540,6 +548,13 @@ export class CnpjWsBusinessRegistryProvider implements BusinessRegistryProvider 
       } catch (error) {
         if (!resultRecorded) recordResult({ provider: 'CNPJ_WS', outcome: 'FAILED' });
         lastError = error;
+        const terminalError = getNonRetryableEnrichmentError(
+          error,
+          'REGISTRY_REQUEST',
+          'CNPJ_WS',
+          'CNPJ.ws failure could not be safely retried',
+        );
+        if (terminalError) throw terminalError;
         if (error instanceof EnrichmentError && ['CNPJ_WS_RATE_LIMITED', 'REGISTRY_NOT_FOUND', 'REGISTRY_CANDIDATE_REJECTED', 'INVALID_SOURCE_RESPONSE'].includes(error.code)) throw error;
       } finally {
         clearTimeout(timer);

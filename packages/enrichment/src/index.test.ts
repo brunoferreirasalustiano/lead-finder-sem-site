@@ -153,6 +153,28 @@ describe('enrichment contracts', () => {
     expect(fetchFn).toHaveBeenCalledTimes(2);
   });
 
+  it('does not retry an unclassified enrichment response-body failure', async () => {
+    const response = new Response('', { status: 200 });
+    vi.spyOn(response, 'json').mockRejectedValue(new Error('private opaque body-reader details'));
+    const fetchFn = vi.fn().mockResolvedValue(response);
+    const provider = new HttpBusinessEnrichmentProvider({
+      endpoint: 'https://enrichment.test', timeoutMs: 100, maxRetries: 2,
+      fetchFn, sleepFn: () => Promise.resolve(),
+    });
+
+    await expect(provider.enrich({
+      lead: {
+        osmType: 'node', osmId: 'body-unknown-failure', name: 'X', category: 'saloes-de-beleza',
+        phone: null, whatsapp: null, email: null, website: null, instagram: null, facebook: null,
+        address: null, city: 'Campinas', state: 'SP', latitude: null, longitude: null, isClosed: false,
+      },
+    })).rejects.toMatchObject({
+      code: 'SOURCE_TEMPORARILY_UNAVAILABLE', reason: 'UNKNOWN', retryable: false,
+      failureStage: 'ENRICHMENT_RESPONSE', httpStatus: 200,
+    });
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+  });
+
   it('rejects a successful HTTP response that violates the enrichment result schema', async () => {
     const provider = new HttpBusinessEnrichmentProvider({
       endpoint: 'https://enrichment.test', timeoutMs: 100, maxRetries: 0,

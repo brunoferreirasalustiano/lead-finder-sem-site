@@ -109,6 +109,8 @@ function dynamicExecutionEscapes(source: string): string[] {
   );
   const loaders: string[] = [];
   const vmExecutionMethods = new Set(['runInContext', 'runInNewContext', 'runInThisContext']);
+  const staticPropertyName = (node: ts.Expression): string | undefined =>
+    ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node) ? node.text : undefined;
 
   const visit = (node: ts.Node): void => {
     // This audit intentionally has one static database-driver import. Reject runtime loaders
@@ -126,34 +128,38 @@ function dynamicExecutionEscapes(source: string): string[] {
     if (ts.isIdentifier(node) && ['eval', 'Function', 'AsyncFunction'].includes(node.text)) {
       loaders.push('dynamic-code-execution');
     }
+    const callMethod =
+      ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)
+        ? node.expression.name.text
+        : ts.isCallExpression(node) &&
+            ts.isElementAccessExpression(node.expression) &&
+            node.expression.argumentExpression
+          ? staticPropertyName(node.expression.argumentExpression)
+          : undefined;
     if (
+      callMethod === 'getBuiltinModule' &&
       ts.isCallExpression(node) &&
-      ts.isPropertyAccessExpression(node.expression) &&
-      node.expression.name.text === 'getBuiltinModule' &&
-      node.arguments.some(
-        (argument) =>
-          ts.isStringLiteral(argument) && (argument.text === 'vm' || argument.text === 'node:vm'),
+      node.arguments.some((argument) =>
+        ts.isStringLiteral(argument) || ts.isNoSubstitutionTemplateLiteral(argument)
+          ? argument.text === 'vm' || argument.text === 'node:vm'
+          : false,
       )
     ) {
       loaders.push('node-vm');
     }
+    const propertyName = ts.isPropertyAccessExpression(node)
+      ? node.name.text
+      : ts.isElementAccessExpression(node) && node.argumentExpression
+        ? staticPropertyName(node.argumentExpression)
+        : undefined;
     if (
-      (ts.isPropertyAccessExpression(node) &&
-        (vmExecutionMethods.has(node.name.text) || node.name.text === 'constructor')) ||
-      (ts.isElementAccessExpression(node) &&
-        node.argumentExpression &&
-        ts.isStringLiteral(node.argumentExpression) &&
-        (vmExecutionMethods.has(node.argumentExpression.text) ||
-          node.argumentExpression.text === 'constructor'))
+      propertyName &&
+      (vmExecutionMethods.has(propertyName) ||
+        propertyName === 'constructor' ||
+        ['eval', 'Function', 'AsyncFunction'].includes(propertyName))
     ) {
       loaders.push(
-        vmExecutionMethods.has(
-          ts.isPropertyAccessExpression(node)
-            ? node.name.text
-            : (node.argumentExpression as ts.StringLiteral).text,
-        )
-          ? 'vm-execution'
-          : 'dynamic-code-execution',
+        vmExecutionMethods.has(propertyName) ? 'vm-execution' : 'dynamic-code-execution',
       );
     }
     if (
@@ -174,9 +180,9 @@ function dynamicExecutionEscapes(source: string): string[] {
       (ts.isCallExpression(node) || ts.isNewExpression(node)) &&
       ts.isElementAccessExpression(node.expression) &&
       node.expression.argumentExpression &&
-      ts.isStringLiteral(node.expression.argumentExpression) &&
-      (node.expression.argumentExpression.text === 'eval' ||
-        node.expression.argumentExpression.text === 'Function')
+      ['eval', 'Function', 'AsyncFunction'].includes(
+        staticPropertyName(node.expression.argumentExpression) ?? '',
+      )
     ) {
       loaders.push('dynamic-code-execution');
     }
@@ -194,11 +200,13 @@ function dynamicExecutionEscapes(source: string): string[] {
     if (
       ts.isElementAccessExpression(node) &&
       node.argumentExpression &&
-      ts.isStringLiteral(node.argumentExpression) &&
-      (node.argumentExpression.text === 'require' ||
-        node.argumentExpression.text === 'createRequire')
+      ['require', 'createRequire'].includes(staticPropertyName(node.argumentExpression) ?? '')
     ) {
-      loaders.push(node.argumentExpression.text === 'require' ? 'module-require' : 'createRequire');
+      loaders.push(
+        staticPropertyName(node.argumentExpression) === 'require'
+          ? 'module-require'
+          : 'createRequire',
+      );
     }
     if (ts.isIdentifier(node) && node.text === 'createRequire') {
       const parent = node.parent;
@@ -1003,7 +1011,7 @@ function sqlFunctionsAreAllowlisted(query: string): boolean {
   const functionNames = [...query.matchAll(/\b([a-z_][a-z0-9_]*)\s*\(/gi)].map((match) =>
     (match[1] ?? '').toLowerCase(),
   );
-  const schemaQualifiedFunction = /\b[a-z_][a-z0-9_]*\s*\.\s*[a-z_][a-z0-9_]*\s*\(/i.test(query);
+  const schemaQualifiedFunction = /\b[a-z_][a-z0-9_$]*\s*\.\s*[a-z_][a-z0-9_$]*\s*\(/i.test(query);
 
   return !schemaQualifiedFunction && functionNames.every((name) => allowedSqlFunctions.has(name));
 }
@@ -1546,6 +1554,12 @@ describe('HML read-only database audit contract', () => {
     expect(dynamicExecutionEscapes("new AsyncFunction('return require')()")).toEqual([
       'dynamic-code-execution',
     ]);
+    expect(
+      dynamicExecutionEscapes("const F = globalThis['Function']; F('return require')()"),
+    ).toEqual(['dynamic-code-execution']);
+    expect(dynamicExecutionEscapes("const e = globalThis[`eval`]; e('require')")).toEqual([
+      'dynamic-code-execution',
+    ]);
     expect(dynamicExecutionEscapes("(async () => 1).constructor('return require')()")).toEqual([
       'dynamic-code-execution',
     ]);
@@ -1553,6 +1567,7 @@ describe('HML read-only database audit contract', () => {
       ['node-vm'],
     );
     expect(dynamicExecutionEscapes("process.getBuiltinModule('node:vm')")).toEqual(['node-vm']);
+    expect(dynamicExecutionEscapes("process['getBuiltinModule']('node:vm')")).toEqual(['node-vm']);
     expect(dynamicExecutionEscapes("vm.runInNewContext('code')")).toEqual(['vm-execution']);
     expect(dynamicExecutionEscapes("vm['runInThisContext']('code')")).toEqual(['vm-execution']);
     expect(
@@ -1708,11 +1723,6 @@ describe('HML read-only database audit contract', () => {
         "import postgres from 'postgres'; const sql = postgres(url); const getClient = () => sql; const { unsafe: run } = getClient(); run(query);",
       ),
     ).toEqual(['arrow-return:sql']);
-    expect(
-      sqlClientReturnEscapes(
-        "import postgres from 'postgres'; const sql = postgres(url); const getClient = () => sql; const { unsafe: run } = getClient(); run(query);",
-      ),
-    ).toEqual(['arrow-return:sql']);
     expect(sqlClientPropertyAccesses("connection['unsafe']('SELECT 1')")).toEqual([
       'connection.unsafe',
     ]);
@@ -1727,6 +1737,7 @@ describe('HML read-only database audit contract', () => {
     expect(sqlFunctionsAreAllowlisted('SELECT public.current_setting()')).toBe(false);
     expect(sqlFunctionsAreAllowlisted('SELECT public . current_setting()')).toBe(false);
     expect(sqlFunctionsAreAllowlisted('SELECT public .\n current_setting()')).toBe(false);
+    expect(sqlFunctionsAreAllowlisted('SELECT pg$ . current_setting()')).toBe(false);
     expect(isSingleReadOnlyAuditStatement('SELECT 1')).toBe(true);
     expect(isSingleReadOnlyAuditStatement('SELECT 1; DELETE FROM public.schema_migrations')).toBe(
       false,

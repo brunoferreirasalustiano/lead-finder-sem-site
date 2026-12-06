@@ -99,6 +99,53 @@ function postgresImportBindings(source: string): string[] {
   return bindings;
 }
 
+function dynamicModuleLoaderEscapes(source: string): string[] {
+  const sourceFile = ts.createSourceFile(
+    'hml-readonly-supabase-audit.ts',
+    source,
+    ts.ScriptTarget.Latest,
+    true,
+    ts.ScriptKind.TS,
+  );
+  const loaders: string[] = [];
+
+  const visit = (node: ts.Node): void => {
+    if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
+      loaders.push('dynamic-import');
+    }
+    if (ts.isIdentifier(node) && node.text === 'require') {
+      const parent = node.parent;
+      const isPropertyName = ts.isPropertyAccessExpression(parent) && parent.name === node;
+      if (!isPropertyName) loaders.push('require');
+    }
+    if (
+      ts.isPropertyAccessExpression(node) &&
+      (node.name.text === 'require' || node.name.text === 'createRequire')
+    ) {
+      loaders.push(node.name.text === 'require' ? 'module-require' : 'createRequire');
+    }
+    if (
+      ts.isElementAccessExpression(node) &&
+      node.argumentExpression &&
+      ts.isStringLiteral(node.argumentExpression) &&
+      (node.argumentExpression.text === 'require' ||
+        node.argumentExpression.text === 'createRequire')
+    ) {
+      loaders.push(node.argumentExpression.text === 'require' ? 'module-require' : 'createRequire');
+    }
+    if (ts.isIdentifier(node) && node.text === 'createRequire') {
+      const parent = node.parent;
+      if (!(ts.isPropertyAccessExpression(parent) && parent.name === node)) {
+        loaders.push('createRequire');
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+
+  visit(sourceFile);
+  return [...new Set(loaders)];
+}
+
 function workflowTriggerKeys(source: string): string[] {
   const lines = source.split(/\r?\n/);
   const onIndex = lines.findIndex((line) => line === 'on:');
@@ -268,6 +315,62 @@ function sqlClientCopies(source: string): string[] {
 
   visit(sourceFile);
   return copies;
+}
+
+function sqlClientContainerEmbeddings(source: string): string[] {
+  const sourceFile = ts.createSourceFile(
+    'hml-readonly-supabase-audit.ts',
+    source,
+    ts.ScriptTarget.Latest,
+    true,
+    ts.ScriptKind.TS,
+  );
+  const embeddings: string[] = [];
+  const clientIdentifiers = new Set(
+    [
+      ...postgresClientFactoryAssignments(source),
+      ...postgresReserveAssignments(source),
+      ...sqlClientAliases(source),
+    ].map((assignment) => assignment.split('=', 1)[0] ?? ''),
+  );
+  const containsClientIdentifier = (node: ts.Node): string | undefined => {
+    let found: string | undefined;
+    const visit = (current: ts.Node): void => {
+      if (found) return;
+      const parent = current.parent;
+      const isPropertyName =
+        (ts.isPropertyAssignment(parent) && parent.name === current) ||
+        (ts.isPropertyAccessExpression(parent) && parent.name === current) ||
+        (ts.isMethodDeclaration(parent) && parent.name === current) ||
+        (ts.isPropertyDeclaration(parent) && parent.name === current);
+      if (ts.isIdentifier(current) && !isPropertyName && clientIdentifiers.has(current.text)) {
+        found = current.text;
+      }
+      ts.forEachChild(current, visit);
+    };
+    visit(node);
+    return found;
+  };
+
+  const visit = (node: ts.Node): void => {
+    if (ts.isObjectLiteralExpression(node) || ts.isArrayLiteralExpression(node)) {
+      const client = containsClientIdentifier(node);
+      if (client)
+        embeddings.push(`${ts.isObjectLiteralExpression(node) ? 'object' : 'array'}:${client}`);
+    }
+    if (
+      ts.isBinaryExpression(node) &&
+      node.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+      (ts.isPropertyAccessExpression(node.left) || ts.isElementAccessExpression(node.left))
+    ) {
+      const client = containsClientIdentifier(node.right);
+      if (client) embeddings.push(`member-assignment:${client}`);
+    }
+    ts.forEachChild(node, visit);
+  };
+
+  visit(sourceFile);
+  return embeddings;
 }
 
 function sqlClientMetaProgramming(source: string): string[] {
@@ -695,6 +798,53 @@ function sqlClientArgumentEscapes(source: string): string[] {
           break;
         }
       }
+    }
+    ts.forEachChild(node, visit);
+  };
+
+  visit(sourceFile);
+  return escapes;
+}
+
+function sqlClientReturnEscapes(source: string): string[] {
+  const sourceFile = ts.createSourceFile(
+    'hml-readonly-supabase-audit.ts',
+    source,
+    ts.ScriptTarget.Latest,
+    true,
+    ts.ScriptKind.TS,
+  );
+  const clientIdentifiers = new Set(
+    [
+      ...postgresClientFactoryAssignments(source),
+      ...postgresReserveAssignments(source),
+      ...sqlClientAliases(source),
+    ].map((assignment) => assignment.split('=', 1)[0] ?? ''),
+  );
+  const escapes: string[] = [];
+  const containsClientIdentifier = (node: ts.Node): string | undefined => {
+    let found: string | undefined;
+    const visit = (current: ts.Node): void => {
+      if (found) return;
+      const parent = current.parent;
+      const isPropertyName =
+        (ts.isPropertyAssignment(parent) && parent.name === current) ||
+        (ts.isPropertyAccessExpression(parent) && parent.name === current) ||
+        (ts.isMethodDeclaration(parent) && parent.name === current) ||
+        (ts.isPropertyDeclaration(parent) && parent.name === current);
+      if (ts.isIdentifier(current) && !isPropertyName && clientIdentifiers.has(current.text)) {
+        found = current.text;
+      }
+      ts.forEachChild(current, visit);
+    };
+    visit(node);
+    return found;
+  };
+
+  const visit = (node: ts.Node): void => {
+    if (ts.isReturnStatement(node) && node.expression) {
+      const client = containsClientIdentifier(node.expression);
+      if (client) escapes.push(`return:${client}`);
     }
     ts.forEachChild(node, visit);
   };
@@ -1310,10 +1460,34 @@ describe('HML read-only database audit contract', () => {
     expect(statements.length).toBeGreaterThan(10);
     expect(new Set(statements.map((statement) => statement.tag))).toEqual(new Set(['connection']));
     expect(postgresImportBindings(source)).toEqual(['default:postgres']);
+    expect(dynamicModuleLoaderEscapes(source)).toEqual([]);
     expect(
       postgresImportBindings('import postgres from "postgres"; import alternate from "postgres";'),
     ).toEqual(['default:postgres', 'default:alternate']);
     expect(postgresImportBindings('import * as pg from "postgres";')).toEqual(['namespace:pg']);
+    expect(dynamicModuleLoaderEscapes("await import('postgres');")).toEqual(['dynamic-import']);
+    expect(dynamicModuleLoaderEscapes("require('postgres');")).toEqual(['require']);
+    expect(dynamicModuleLoaderEscapes("module.require('postgres');")).toEqual(['module-require']);
+    expect(
+      dynamicModuleLoaderEscapes("const load = createRequire(import.meta.url); load('postgres');"),
+    ).toEqual(['createRequire']);
+    expect(
+      dynamicModuleLoaderEscapes(
+        "const load = module.createRequire(import.meta.url); load('postgres');",
+      ),
+    ).toEqual(['createRequire']);
+    expect(dynamicModuleLoaderEscapes("const load = require; load('postgres');")).toEqual([
+      'require',
+    ]);
+    expect(dynamicModuleLoaderEscapes("const load = module.require; load('postgres');")).toEqual([
+      'module-require',
+    ]);
+    expect(
+      dynamicModuleLoaderEscapes("const { require: load } = module; load('postgres');"),
+    ).toEqual(['require']);
+    expect(dynamicModuleLoaderEscapes("const load = module['require']; load('postgres');")).toEqual(
+      ['module-require'],
+    );
     expect(sqlClientAliases('const raw = sql;')).toEqual(['raw=sql']);
     expect(sqlClientAliases('let raw; raw = sql;')).toEqual(['raw=sql']);
     expect(sqlClientAliases('let raw; let chained; raw = sql; chained = raw;')).toEqual([
@@ -1326,6 +1500,26 @@ describe('HML read-only database audit contract', () => {
     expect(sqlClientCopies('const clone = { ...sql };')).toEqual(['spread:sql']);
     expect(sqlClientCopies('const clone = { ...connection };')).toEqual(['spread:connection']);
     expect(sqlClientCopies('const clone = Object.assign({}, sql);')).toEqual(['Object.assign']);
+    expect(
+      sqlClientContainerEmbeddings(
+        "import postgres from 'postgres'; const sql = postgres(url); const box = { client: sql };",
+      ),
+    ).toEqual(['object:sql']);
+    expect(
+      sqlClientContainerEmbeddings(
+        "import postgres from 'postgres'; const sql = postgres(url); const clients = [sql];",
+      ),
+    ).toEqual(['array:sql']);
+    expect(
+      sqlClientContainerEmbeddings(
+        "import postgres from 'postgres'; const sql = postgres(url); const box = {}; box.client = sql;",
+      ),
+    ).toEqual(['member-assignment:sql']);
+    expect(
+      sqlClientContainerEmbeddings(
+        "import postgres from 'postgres'; const sql = postgres(url); const alias = sql; const box = { client: alias };",
+      ),
+    ).toEqual(['object:alias']);
     expect(sqlClientMetaProgramming("const run = Reflect.get(sql, 'unsafe'); run(query);")).toEqual(
       ['Reflect'],
     );
@@ -1419,6 +1613,11 @@ describe('HML read-only database audit contract', () => {
         'import postgres from "postgres"; const sql = postgres(url); function run(client: unknown) { return client; } run(sql);',
       ),
     ).toEqual(['run(sql)']);
+    expect(
+      sqlClientReturnEscapes(
+        "import postgres from 'postgres'; const sql = postgres(url); function getClient() { return sql; } const { unsafe: run } = getClient(); run(query);",
+      ),
+    ).toEqual(['return:sql']);
     expect(sqlClientPropertyAccesses("connection['unsafe']('SELECT 1')")).toEqual([
       'connection.unsafe',
     ]);
@@ -1457,6 +1656,7 @@ describe('HML read-only database audit contract', () => {
     );
     expect(sqlClientAliases(source)).toEqual([]);
     expect(sqlClientCopies(source)).toEqual([]);
+    expect(sqlClientContainerEmbeddings(source)).toEqual([]);
     expect(sqlClientMetaProgramming(source)).toEqual([]);
     expect(postgresFactoryReferenceEscapes(source)).toEqual([]);
     expect(postgresClientFactoryAssignments(source)).toEqual(['sql=postgres']);
@@ -1466,6 +1666,7 @@ describe('HML read-only database audit contract', () => {
     expect(computedMethodAccesses(source)).toEqual([]);
     expect(sqlClientDestructuringAssignments(source)).toEqual([]);
     expect(sqlClientArgumentEscapes(source)).toEqual([]);
+    expect(sqlClientReturnEscapes(source)).toEqual([]);
     expect(
       statements
         .filter((statement) => /^SET LOCAL\b/i.test(statement.query.trim()))

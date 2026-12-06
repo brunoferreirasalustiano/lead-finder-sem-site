@@ -98,6 +98,7 @@ type DatabaseSessionGuard = Readonly<{
   read_only: boolean;
   tls: boolean;
   discovery_runtime_user: boolean;
+  expected_database: boolean;
 }>;
 type CollectionJobsPolicy = Readonly<{
   policyname: string;
@@ -147,6 +148,9 @@ export function matchesExpectedHmlProject(
   try {
     const url = new URL(connectionString);
     if (!['postgres:', 'postgresql:'].includes(url.protocol)) return false;
+    // Do not allow postgres-js connection options in the URL to override the
+    // host, user, or database that this guard validates below.
+    if (url.search || url.hash) return false;
 
     const host = url.hostname.toLowerCase();
     const user = decodeURIComponent(url.username).toLowerCase();
@@ -288,7 +292,9 @@ export function evaluateDatabaseContract(checks: readonly boolean[]): 'PASS' | '
 }
 
 export function isSafeDatabaseSession(guard: DatabaseSessionGuard | undefined): boolean {
-  return Boolean(guard?.read_only && guard.tls && guard.discovery_runtime_user);
+  return Boolean(
+    guard?.read_only && guard.tls && guard.discovery_runtime_user && guard.expected_database,
+  );
 }
 
 export function runtimeRoleAttributesMatchContract(
@@ -441,12 +447,14 @@ async function collectAudit(connectionString: string): Promise<Record<string, un
           read_only: boolean;
           tls: boolean;
           discovery_runtime_user: boolean;
+          expected_database: boolean;
         }[]
       >`
       SELECT
         current_setting('transaction_read_only') = 'on' AS read_only,
         COALESCE((SELECT ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid()), false) AS tls,
-        current_user = 'lead_finder_discovery_runtime' AS discovery_runtime_user
+        current_user = 'lead_finder_discovery_runtime' AS discovery_runtime_user,
+        current_database() = 'postgres' AS expected_database
     `
     )[0];
 

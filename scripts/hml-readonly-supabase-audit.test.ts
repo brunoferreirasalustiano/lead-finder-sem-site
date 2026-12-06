@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
+import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 import {
   matchesExpectedHmlProject,
@@ -18,6 +19,38 @@ import {
 const workflowPath = fileURLToPath(
   new URL('../.github/workflows/hml-readonly-database-audit.yml', import.meta.url),
 );
+
+function connectionTaggedSql(source: string): ReadonlyArray<{ tag: string; query: string }> {
+  const sourceFile = ts.createSourceFile(
+    'hml-readonly-supabase-audit.ts',
+    source,
+    ts.ScriptTarget.Latest,
+    true,
+    ts.ScriptKind.TS,
+  );
+  const statements: Array<{ tag: string; query: string }> = [];
+
+  const getTagName = (tag: ts.Expression): string => {
+    if (ts.isIdentifier(tag)) return tag.text;
+    if (ts.isInstantiationExpression(tag)) return getTagName(tag.expression);
+    return ts.SyntaxKind[tag.kind];
+  };
+
+  const visit = (node: ts.Node): void => {
+    if (ts.isTaggedTemplateExpression(node)) {
+      const query = ts.isNoSubstitutionTemplateLiteral(node.template)
+        ? node.template.text
+        : ts.isTemplateExpression(node.template)
+          ? node.template.head.text
+          : '';
+      statements.push({ tag: getTagName(node.tag), query });
+    }
+    ts.forEachChild(node, visit);
+  };
+
+  visit(sourceFile);
+  return statements;
+}
 
 describe('HML read-only database audit contract', () => {
   it('accepts only the expected HML project reference in a PostgreSQL URL', () => {
@@ -49,6 +82,16 @@ describe('HML read-only database audit contract', () => {
     expect(
       matchesExpectedHmlProject(
         'postgresql://lead_finder_discovery_runtime.ondvzdvlwntrnieodifi:placeholder@aws-0-us-east-1.pooler.supabase.com:6543/other',
+      ),
+    ).toBe(false);
+    expect(
+      matchesExpectedHmlProject(
+        'postgresql://lead_finder_discovery_runtime:placeholder@db.ondvzdvlwntrnieodifi.supabase.co:5432/postgres?database=other',
+      ),
+    ).toBe(false);
+    expect(
+      matchesExpectedHmlProject(
+        'postgresql://lead_finder_discovery_runtime:placeholder@db.ondvzdvlwntrnieodifi.supabase.co:5432/postgres?user=postgres',
       ),
     ).toBe(false);
     expect(
@@ -178,6 +221,7 @@ describe('HML read-only database audit contract', () => {
         read_only: true,
         tls: true,
         discovery_runtime_user: true,
+        expected_database: true,
       }),
     ).toBe(true);
     expect(
@@ -185,6 +229,7 @@ describe('HML read-only database audit contract', () => {
         read_only: true,
         tls: false,
         discovery_runtime_user: true,
+        expected_database: true,
       }),
     ).toBe(false);
     expect(
@@ -192,6 +237,7 @@ describe('HML read-only database audit contract', () => {
         read_only: true,
         tls: true,
         discovery_runtime_user: false,
+        expected_database: true,
       }),
     ).toBe(false);
     expect(
@@ -199,6 +245,15 @@ describe('HML read-only database audit contract', () => {
         read_only: false,
         tls: true,
         discovery_runtime_user: true,
+        expected_database: true,
+      }),
+    ).toBe(false);
+    expect(
+      isSafeDatabaseSession({
+        read_only: true,
+        tls: true,
+        discovery_runtime_user: true,
+        expected_database: false,
       }),
     ).toBe(false);
   });
@@ -406,9 +461,21 @@ describe('HML read-only database audit contract', () => {
   it('exposes only a manual main-branch audit and no provider or artifact steps', async () => {
     const workflow = await readFile(workflowPath, 'utf8');
     expect(workflow).toMatch(/^on:\s*\r?\n\s+workflow_dispatch:\s*$/m);
+    const workflowLines = workflow.split(/\r?\n/);
+    const onIndex = workflowLines.findIndex((line) => line === 'on:');
+    const triggerKeys: string[] = [];
+    for (let index = onIndex + 1; index < workflowLines.length; index += 1) {
+      const trigger = /^  ([a-z][a-z0-9_-]*):\s*$/.exec(workflowLines[index] ?? '');
+      if (trigger) {
+        triggerKeys.push(trigger[1] ?? '');
+        continue;
+      }
+      if (!/^    /.test(workflowLines[index] ?? '')) break;
+    }
+    expect(triggerKeys).toEqual(['workflow_dispatch']);
     expect(workflow).not.toMatch(/^\s+(push|pull_request|schedule|repository_dispatch):/m);
     expect(workflow).toContain("if: github.ref == 'refs/heads/main'");
-    expect(workflow).toContain('permissions:\n  contents: read');
+    expect(workflow).toMatch(/permissions:\s*\r?\n\s+contents: read/);
     expect(workflow).toContain('HML_DATABASE_URL: ${{ secrets.HML_DATABASE_URL }}');
     expect(workflow).toContain('./node_modules/.bin/tsx scripts/hml-readonly-supabase-audit.ts');
     expect(workflow).toMatch(/environment:\s+hml-discovery/);
@@ -474,5 +541,41 @@ describe('HML read-only database audit contract', () => {
     expect(source).not.toMatch(/console\.(?:error|log)\(error/);
     expect(source).toContain('isAuditContractSuccessful(result)');
     expect(source).toContain("globalRolePrivileges: 'NOT_AUDITED'");
+  });
+
+  it('limits every SQL call to read-only catalog and migration-registry queries', async () => {
+    const source = await readFile(
+      fileURLToPath(new URL('./hml-readonly-supabase-audit.ts', import.meta.url)),
+      'utf8',
+    );
+    const statements = connectionTaggedSql(source);
+    const allowedRelations = new Set([
+      'aclexplode',
+      'pg_attribute',
+      'pg_class',
+      'pg_constraint',
+      'pg_policies',
+      'pg_roles',
+      'pg_stat_ssl',
+      'public.schema_migrations',
+      'supabase_migrations.schema_migrations',
+    ]);
+    const referencedRelations = new Set<string>();
+
+    expect(statements.length).toBeGreaterThan(10);
+    expect(new Set(statements.map((statement) => statement.tag))).toEqual(new Set(['connection']));
+
+    for (const statement of statements) {
+      expect(statement.query.trim()).toMatch(
+        /^(?:SELECT\b|BEGIN\s+TRANSACTION\s+READ\s+ONLY\b|SET\s+LOCAL\b|ROLLBACK\b)/i,
+      );
+
+      const relationPattern = /\b(?:FROM|JOIN)\s+(?:LATERAL\s+)?(?!\()([a-z_][a-z0-9_.]*)/gi;
+      for (const match of statement.query.matchAll(relationPattern)) {
+        referencedRelations.add((match[1] ?? '').toLowerCase());
+      }
+    }
+
+    expect([...referencedRelations].sort()).toEqual([...allowedRelations].sort());
   });
 });

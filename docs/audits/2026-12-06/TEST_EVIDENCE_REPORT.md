@@ -7,9 +7,16 @@
 | Harness PostgreSQL Windows | commit local `0046e52` | `test:runtime-grants-after-migrations` e integração da migration 0076 PASS em banco descartável UTF-8/local; nenhum batch/job sintético remanescente | instância foi parada; temp artifacts locais retidos; resultado não substitui CI ou HML |
 | PR #377 | HEAD d7d3b786c3f701350ba77449205f3209ef8fcb80, run 47656985784 | sete jobs PASS | não prova causa histórica |
 | PR #378 | HEAD 763e07843642227d690368e7b8d4bef80ff7c9be; CI 47665397474 | sete checks bem-sucedidos, um skipped | review COMMENTED, não é aprovação nem prova hosted target |
-| PR #369 | HEAD bd0c93c0affc8c0bd14c7ba08eb1c64747dad5ab; run 37978177109 | CI PASS | workflow pode gravar discovery; não executar |
+| PR #369 | HEAD 3d5dfd4f7624646bb09415ce2d7ec3df7d8d3a45; run 47693693820 | 6/6 jobs PASS | gate de pin split corrigido; PR ainda inclui workflow que grava discovery; não executar |
 | Migration 0075 | CI HML/PG descartável | aplicação repetida e ACL test exercitados | não prova Supabase HML nem lock hosted |
-| Daily6 slot 13:07 BRT | run 47671067070 iniciado 16:07:15Z, `workflow_dispatch` por `lfb-daily6-hml-scheduler[bot]` | falha no gate de pin | não foi event=schedule; discovery/provider/Gmail skipped |
+| Daily6 slots 09:07/13:07/16:07 BRT | runs 47647465275, 47671067070 e 47689444110; `workflow_dispatch` por `lfb-daily6-hml-scheduler[bot]` | todos falharam no gate de pin | não foram eventos GitHub `schedule`; discovery/provider/Gmail foram pulados |
 | Restore/concurrency/hosted ACL/no-send endpoint | — | NOT_RUN | continuam gates |
 
 Nenhuma chamada real a provider, Gmail, WhatsApp, discovery ou migration hosted foi feita. A cobertura 93,11% statements / 90,40% branches / 94,07% functions / 96,54% lines pertence ao commit local `4356582`, não ao main nem ao HEAD final `0046e52`. O PostgreSQL 16.16 usado para integração foi local, descartável e parado após os testes; não comprova Supabase HML.
+
+## Propagação de falha do worker (HML source)
+
+- Alvo: worktree `codex/hml-fail-closed-send-stop-20261206` em `b70445ed249408abc160a626b007c2360ed442bd`; `apps/worker/**` não difere do HML remoto `bec6b8a25f811338c62fe86562dfb1d3f5e551d6`.
+- Comando: `npx vitest run apps/worker/src/oneshot.test.ts apps/worker/src/process-job-failure.test.ts --reporter=dot`.
+- Resultado: 2 arquivos / 9 testes PASS. O código interrompe após falha de fonte e executa shutdown com exit code 1; o teste de failure telemetry também verifica sanitização e persistência terminal.
+- Limite: prova local do source atual, não CI exato, não Render live e não reprodução/provider call histórico.

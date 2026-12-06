@@ -33,6 +33,7 @@ Fontes: refs Git atualizadas; runs 47647465275, 47671067070 e 47689444110; issue
 - F-002/P1: migration/schema hosted não reconciliado; aplicação, grants, funções e cron Supabase continuam NOT_PROVEN.
 - F-003/P1: workflow principal ainda pode classificar batch BLOCKED como daily6_native_slot=PASS; correção local não está em PR/CI do SHA exato.
 - F-004/P1: a causa histórica de INVALID_SOURCE_RESPONSE não foi identificada empiricamente.
+- F-017/P1: falha de fonte foi mascarada por exit code zero em setembro; código HML atual tem tratamento não-zero testado 9/9, mas Render live não prova conter essa correção.
 - F-005/P1: correção local impede envio de aprovados após FAIL_CLOSED; PostgreSQL 16.16 descartável confirmou migration 0076 repetida e terminalização. Sem PR/CI/HML.
 - F-006/P1: correção local para em IN_PROGRESS sem retry/próximo destinatário; integração PostgreSQL local PASS. Sem PR/CI/HML.
 - F-007/P1 condicional: contrato LQI permite omitir `blockingReasons`; revisão independente não encontrou caller de produção em main/HML, então bypass ativo no Daily-6 não está provado.
@@ -51,7 +52,7 @@ Detalhes: FINDINGS_REGISTER.md.
 | Fase | Status | Evidência/limite |
 |---|---|---|
 | A — auditoria e reconciliação | IN_PROGRESS | branches, migrations Git, PRs, três falhas de pin, provider e qualidade/geografia revalidados; Supabase/backup ainda sem prova |
-| B — correções de código | IN_PROGRESS | patches locais F-005/F-006 validados; PR #377 melhora classificação de transporte e CI 7/7, sem provar a causa histórica; LQI/geografia e F-003 seguem sem promoção. Nenhum patch foi implantado |
+| B — correções de código | IN_PROGRESS | patches locais F-005/F-006 validados; F-017 no HML source atual testado 9/9; PR #377 melhora classificação de transporte e CI 7/7, sem provar a causa histórica; LQI/geografia e F-003 seguem sem promoção. Nenhum patch foi implantado |
 | C — banco e infraestrutura | BLOCKED | sem prova hosted atual de migrations/ACL; restore controlado não executado |
 | D — validação integral | IN_PROGRESS | CI de PRs existentes e testes locais parciais; concorrência, restore e hosted smoke não executados |
 | E — recuperação operacional | BLOCKED | nenhum SHA comum aprovado; autorização comercial não renovada |

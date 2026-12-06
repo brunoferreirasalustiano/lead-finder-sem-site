@@ -14,7 +14,9 @@ GMAIL_CALLS=0
 - A fixture CNPJ é contrato esperado, não reprodução histórica.
 - PR #377 HEAD `d7d3b786c3f701350ba77449205f3209ef8fcb80` está Draft; CI `47656985784` passou em 7/7 jobs. Não está mergeada nem implantada.
 - Revisão estática independente confirmou que PR #377 não corrige incompatibilidade de JSON/schema nem determina qual adapter produziu os registros históricos.
-- Slots recentes com `INVALID_SOURCE_RESPONSE` não bastam para atribuir Tavily ou CNPJ.ws sem provider/stage persistidos. Não foram feitas chamadas reais a providers nesta auditoria.
+- Logs dos runs `35725306813`, `35751966573` e `35771707056` (slots de 2026-09-22) contêm `INVALID_SOURCE_RESPONSE`; os campos estruturados de provider/stage/reason/status HTTP não estão presentes. O issue #365 descreve collection `FAILED` e classificação do worker como sucesso naquela versão. Os nomes Tavily/Overpass aparecem em outras partes dos logs, sem correlação suficiente para atribuí-los à falha.
+- O HEAD HML atual `bec6b8a` já contém no one-shot a classificação `COLLECTION_SOURCE_FAILURE` e chama `shutdown(1)`; `oneshot.test.ts` e `process-job-failure.test.ts` passaram 9/9 no worktree local, cujos arquivos `apps/worker` não diferem do HEAD HML. Isso testa a correção de propagação atual, mas não demonstra runtime no Render nem substitui CI/deploy do SHA.
+- Slots com `INVALID_SOURCE_RESPONSE` não bastam para atribuir Tavily ou CNPJ.ws sem provider/stage persistidos. Não foram feitas chamadas reais a providers nesta auditoria.
 
 ## PR #377
 

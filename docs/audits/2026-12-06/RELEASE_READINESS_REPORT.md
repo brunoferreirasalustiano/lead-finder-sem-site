@@ -12,7 +12,7 @@
 - Uma leitura posterior de `GET /health/ready` respondeu HTTP 200 com `status=ready`; o endpoint não devolveu SHA. Isso não comprova que o runtime executa o HEAD HML nem readiness sustentada/cold-start.
 - Nenhuma variável, secret, migration, deploy, restart, provider ou envio foi alterado/executado nesta fase. Supabase hosted segue NOT_PROVEN.
 
-Correção local F-005/F-006: branch `codex/hml-fail-closed-send-stop-20261206` HEAD `0046e527`, dois commits locais além do HML base `bec6b8a`. Build/typecheck/lint e testes Daily-6 81/81 PASS; migration/ACL integration PostgreSQL 16.16 local PASS após aplicar migrations duas vezes. Sem PR, CI remoto, merge ou prova hosted; branch ainda precisa reconciliar lineage com `main` antes de qualquer promoção.
+Correções F-005/F-006: branch `codex/hml-fail-closed-send-stop-20261206` HEAD `b70445ed`, três commits locais além do HML base `bec6b8a`. Build/typecheck/lint e testes Daily-6 81/81 PASS; migration/ACL integration PostgreSQL 16.16 local PASS após aplicar migrations duas vezes. Além disso, one-shot/process-job-failure do HML atual passou 9/9; esses arquivos não diferem do HML base. Sem PR, CI remoto, merge ou prova hosted para F-005/F-006; branch precisa reconciliar lineage com `main` antes de qualquer promoção.
 
 #276 e #221 são PRs documentais históricas abertas. Limite AGENTS: no máximo duas PRs funcionais simultâneas; há três Drafts funcionais (#369, #377, #378). Não abrir nova PR funcional até reconciliar a fila. Patch terminal 05ac970 não tem PR nem CI remoto.
 

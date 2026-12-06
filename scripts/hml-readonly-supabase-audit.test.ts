@@ -63,6 +63,42 @@ function connectionTaggedSql(source: string): ReadonlyArray<ConnectionTaggedSql>
   return statements;
 }
 
+function postgresImportBindings(source: string): string[] {
+  const sourceFile = ts.createSourceFile(
+    'hml-readonly-supabase-audit.ts',
+    source,
+    ts.ScriptTarget.Latest,
+    true,
+    ts.ScriptKind.TS,
+  );
+  const bindings: string[] = [];
+
+  for (const statement of sourceFile.statements) {
+    if (
+      !ts.isImportDeclaration(statement) ||
+      !ts.isStringLiteral(statement.moduleSpecifier) ||
+      statement.moduleSpecifier.text !== 'postgres' ||
+      !statement.importClause
+    ) {
+      continue;
+    }
+    const clause = statement.importClause;
+    if (clause.name) bindings.push(`default:${clause.name.text}`);
+    if (clause.namedBindings && ts.isNamespaceImport(clause.namedBindings)) {
+      bindings.push(`namespace:${clause.namedBindings.name.text}`);
+    } else if (clause.namedBindings && ts.isNamedImports(clause.namedBindings)) {
+      for (const specifier of clause.namedBindings.elements) {
+        const imported = specifier.propertyName?.text ?? specifier.name.text;
+        bindings.push(
+          `${specifier.isTypeOnly ? 'type' : 'value'}:${imported}:${specifier.name.text}`,
+        );
+      }
+    }
+  }
+
+  return bindings;
+}
+
 function workflowTriggerKeys(source: string): string[] {
   const lines = source.split(/\r?\n/);
   const onIndex = lines.findIndex((line) => line === 'on:');
@@ -676,6 +712,11 @@ function sqlClientDestructuringAssignments(source: string): string[] {
     ts.ScriptKind.TS,
   );
   const assignments: string[] = [];
+  const clientIdentifiers = new Set([
+    'sql',
+    'connection',
+    ...sqlClientAliases(source).map((alias) => alias.split('=', 1)[0] ?? ''),
+  ]);
   const unwrap = (expression: ts.Expression): ts.Expression => {
     if (
       ts.isParenthesizedExpression(expression) ||
@@ -689,6 +730,12 @@ function sqlClientDestructuringAssignments(source: string): string[] {
   };
 
   const visit = (node: ts.Node): void => {
+    if (ts.isVariableDeclaration(node) && node.initializer && !ts.isIdentifier(node.name)) {
+      const sourceExpression = unwrap(node.initializer);
+      if (ts.isIdentifier(sourceExpression) && clientIdentifiers.has(sourceExpression.text)) {
+        assignments.push(`${node.name.getText(sourceFile)}=${sourceExpression.text}`);
+      }
+    }
     if (
       ts.isBinaryExpression(node) &&
       node.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
@@ -696,10 +743,7 @@ function sqlClientDestructuringAssignments(source: string): string[] {
         ts.isArrayLiteralExpression(unwrap(node.left)))
     ) {
       const sourceExpression = unwrap(node.right);
-      if (
-        ts.isIdentifier(sourceExpression) &&
-        (sourceExpression.text === 'sql' || sourceExpression.text === 'connection')
-      ) {
+      if (ts.isIdentifier(sourceExpression) && clientIdentifiers.has(sourceExpression.text)) {
         assignments.push(`${unwrap(node.left).getText(sourceFile)}=${sourceExpression.text}`);
       }
     }
@@ -1265,6 +1309,11 @@ describe('HML read-only database audit contract', () => {
 
     expect(statements.length).toBeGreaterThan(10);
     expect(new Set(statements.map((statement) => statement.tag))).toEqual(new Set(['connection']));
+    expect(postgresImportBindings(source)).toEqual(['default:postgres']);
+    expect(
+      postgresImportBindings('import postgres from "postgres"; import alternate from "postgres";'),
+    ).toEqual(['default:postgres', 'default:alternate']);
+    expect(postgresImportBindings('import * as pg from "postgres";')).toEqual(['namespace:pg']);
     expect(sqlClientAliases('const raw = sql;')).toEqual(['raw=sql']);
     expect(sqlClientAliases('let raw; raw = sql;')).toEqual(['raw=sql']);
     expect(sqlClientAliases('let raw; let chained; raw = sql; chained = raw;')).toEqual([
@@ -1362,6 +1411,9 @@ describe('HML read-only database audit contract', () => {
     expect(sqlClientDestructuringAssignments('({ unsafe: run } = connection);')).toEqual([
       '{ unsafe: run }=connection',
     ]);
+    expect(
+      sqlClientDestructuringAssignments('const { unsafe: run } = connection; run(query);'),
+    ).toEqual(['{ unsafe: run }=connection']);
     expect(
       sqlClientArgumentEscapes(
         'import postgres from "postgres"; const sql = postgres(url); function run(client: unknown) { return client; } run(sql);',

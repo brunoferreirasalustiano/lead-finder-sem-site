@@ -281,21 +281,68 @@ function postgresClientFactoryAssignments(source: string): string[] {
   const factoryName =
     postgresImport && postgresImport.importClause && postgresImport.importClause.name?.text;
   const assignments: string[] = [];
+  const factoryAliases = new Set(factoryName ? [factoryName] : []);
+  const aliasEdges: Array<{ alias: string; source: string }> = [];
 
   const visit = (node: ts.Node): void => {
+    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer) {
+      const initializer = unwrapFactoryExpression(node.initializer);
+      if (ts.isIdentifier(initializer)) {
+        aliasEdges.push({ alias: node.name.text, source: initializer.text });
+      }
+    }
     if (
-      factoryName &&
-      ts.isCallExpression(node) &&
-      ts.isIdentifier(node.expression) &&
-      node.expression.text === factoryName
+      ts.isBinaryExpression(node) &&
+      node.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+      ts.isIdentifier(node.left) &&
+      ts.isIdentifier(unwrapFactoryExpression(node.right))
     ) {
-      assignments.push(`${variableAssignmentForExpression(node)}=${factoryName}`);
+      aliasEdges.push({
+        alias: node.left.text,
+        source: (unwrapFactoryExpression(node.right) as ts.Identifier).text,
+      });
     }
     ts.forEachChild(node, visit);
   };
 
   visit(sourceFile);
+
+  let addedAlias = true;
+  while (addedAlias) {
+    addedAlias = false;
+    for (const edge of aliasEdges) {
+      if (factoryAliases.has(edge.source) && !factoryAliases.has(edge.alias)) {
+        factoryAliases.add(edge.alias);
+        assignments.push(`${edge.alias}=${edge.source}`);
+        addedAlias = true;
+      }
+    }
+  }
+
+  const visitFactoryCalls = (node: ts.Node): void => {
+    if (
+      ts.isCallExpression(node) &&
+      ts.isIdentifier(node.expression) &&
+      factoryAliases.has(node.expression.text)
+    ) {
+      assignments.push(`${variableAssignmentForExpression(node)}=${node.expression.text}`);
+    }
+    ts.forEachChild(node, visitFactoryCalls);
+  };
+  visitFactoryCalls(sourceFile);
+
   return assignments;
+}
+
+function unwrapFactoryExpression(expression: ts.Expression): ts.Expression {
+  if (
+    ts.isParenthesizedExpression(expression) ||
+    ts.isAsExpression(expression) ||
+    ts.isNonNullExpression(expression)
+  ) {
+    return unwrapFactoryExpression(expression.expression);
+  }
+  return expression;
 }
 
 function postgresFactoryAliases(source: string): string[] {
@@ -315,18 +362,44 @@ function postgresFactoryAliases(source: string): string[] {
   const factoryName =
     postgresImport && postgresImport.importClause && postgresImport.importClause.name?.text;
   const aliases: string[] = [];
+  const aliasEdges: Array<{ alias: string; source: string }> = [];
 
   const visit = (node: ts.Node): void => {
-    if (ts.isVariableDeclaration(node) && node.initializer && factoryName) {
-      const initializer = node.initializer;
-      if (ts.isIdentifier(initializer) && initializer.text === factoryName) {
-        aliases.push(`${node.name.getText(sourceFile)}=${factoryName}`);
+    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer) {
+      const initializer = unwrapFactoryExpression(node.initializer);
+      if (ts.isIdentifier(initializer)) {
+        aliasEdges.push({ alias: node.name.text, source: initializer.text });
       }
+    }
+    if (
+      ts.isBinaryExpression(node) &&
+      node.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+      ts.isIdentifier(node.left) &&
+      ts.isIdentifier(unwrapFactoryExpression(node.right))
+    ) {
+      aliasEdges.push({
+        alias: node.left.text,
+        source: (unwrapFactoryExpression(node.right) as ts.Identifier).text,
+      });
     }
     ts.forEachChild(node, visit);
   };
 
   visit(sourceFile);
+
+  const factoryAliases = new Set(factoryName ? [factoryName] : []);
+  let addedAlias = true;
+  while (addedAlias) {
+    addedAlias = false;
+    for (const edge of aliasEdges) {
+      if (factoryAliases.has(edge.source) && !factoryAliases.has(edge.alias)) {
+        factoryAliases.add(edge.alias);
+        aliases.push(`${edge.alias}=${edge.source}`);
+        addedAlias = true;
+      }
+    }
+  }
+
   return aliases;
 }
 
@@ -1063,6 +1136,16 @@ describe('HML read-only database audit contract', () => {
     expect(
       postgresFactoryAliases('import postgres from "postgres"; const factory = postgres;'),
     ).toEqual(['factory=postgres']);
+    expect(
+      postgresFactoryAliases(
+        'import postgres from "postgres"; let factory: typeof postgres; factory = postgres;',
+      ),
+    ).toEqual(['factory=postgres']);
+    expect(
+      postgresClientFactoryAssignments(
+        'import postgres from "postgres"; let factory: typeof postgres; factory = postgres; const client = factory(url);',
+      ),
+    ).toEqual(['factory=postgres', 'client=factory']);
     expect(postgresReserveAssignments('const connection = await sql.reserve();')).toEqual([
       'connection=sql.reserve',
     ]);
@@ -1086,6 +1169,11 @@ describe('HML read-only database audit contract', () => {
     expect(
       computedMethodAccesses(
         'import postgres from "postgres"; const client = postgres(url); client[method](query);',
+      ),
+    ).toEqual(['client[method]']);
+    expect(
+      computedMethodAccesses(
+        'import postgres from "postgres"; let factory: typeof postgres; factory = postgres; const client = factory(url); client[method](query);',
       ),
     ).toEqual(['client[method]']);
     expect(

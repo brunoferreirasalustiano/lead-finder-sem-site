@@ -11,7 +11,7 @@ Este bloco é a fonte atual. O snapshot histórico começa abaixo e não represe
 | Render HML live | 163b6aae13d749387c6834da100b1d149b7c01b6 |
 | Scheduler pin | 5dcd58f33d47768259e95e5c289e2e1a8a72697d |
 | Slots naturais mais recentes | runs 47647465275 (09:07), 47671067070 (13:07) e 47689444110 (16:07 BRT) pararam fail-closed no gate de pin; discovery/provider/Gmail skipped |
-| Readiness | GET em 2026-12-06T18:23Z expirou em 20 s sem body; leitura posterior respondeu HTTP 200 `status=ready`, sem SHA no body; causa, ingress, cold-start e SHA runtime NOT_PROVEN |
+| Readiness | GET em 2026-12-06T18:23Z expirou em 20 s; leitura intermediária respondeu HTTP 200 `status=ready`, sem SHA; último GET desta auditoria expirou após 25 s sem HTTP/body (`TaskCanceledException`); logs/eventos/métricas Render não correlacionaram o último probe; causa, ingress, cold-start e SHA runtime NOT_PROVEN |
 | Runs históricos com run-slot PASS | 35509714246 (2026-09-20) e 35886490177 (2026-09-23) concluíram success e registraram `DAILY6_NATIVE_SLOT=PASS`; como o contrato permitia BLOCKED e não há contagem/Gmail SENT/ledger nos logs, emails enviados ou zero envios = NOT_PROVEN |
 | Correção do pin e validador terminal | PR #369, head `c4ba642`; separa SHA Render `163b6aa` e branch HML `bec6b8a`, verifica ancestry, rejeita resultado `BLOCKED`/inconsistente antes de `PASS` e omite o mapa `rejectionReasons`; 39 testes focados, typecheck/lint PASS local; CI exato `47702874855` 6/6 PASS, smoke descartável `47702874901` PASS; Draft, não mergeada/deployada |
 | Supabase migrations/ACL/scheduler | NOT_PROVEN nesta revalidação; sem conector Supabase disponível |

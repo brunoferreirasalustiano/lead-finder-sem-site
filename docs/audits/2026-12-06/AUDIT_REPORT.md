@@ -25,11 +25,11 @@ Dois runs anteriores, 35509714246 (2026-09-20 09:07 BRT) e 35886490177 (2026-09-
 | Pin dispatcher | 5dcd58f33d47768259e95e5c289e2e1a8a72697d | não corresponde à branch nem ao live Render |
 | Merge-base | 414684237f38b7e6d0131b37a50558db2cdcb6b7 | 130 commits main-only / 371 HML-only |
 | Migrations | main 28; HML 77 | 28 basenames comuns idênticos; 49 exclusivos HML |
-| Readiness | Um GET em 2026-12-06T18:23Z expirou em 20 s sem body; consulta de logs filtrada para 18:15–18:25Z não retornou linha correlacionada. Uma leitura posterior nesta auditoria respondeu HTTP 200 com `status=ready`; o body não informa SHA operacional | disponibilidade observada nessa leitura, mas causa do timeout, correlação e SHA do processo continuam NOT_PROVEN |
+| Readiness | GET em 2026-12-06T18:23Z expirou em 20 s sem body; uma leitura posterior respondeu HTTP 200 com `status=ready`; o último GET desta auditoria expirou após 25 s (`TaskCanceledException`, sem HTTP/body). A inspeção Render posterior não correlacionou esse probe a request/evento; as métricas HTTP consultadas não retornaram pontos | readiness não é consistente nas observações; ingress, routing, cold start, aplicação e SHA runtime continuam NOT_PROVEN |
 | Sends históricos | runs 35509714246 e 35886490177 chegaram ao endpoint nativo e registraram status genérico PASS, sem contadores nem confirmação Gmail/ledger acessível | quantidade enviada e side effects históricos NOT_PROVEN |
 | Autorização comercial | último timestamp conhecido 2026-09-25T17:22:29Z | timestamp expirado; configuração atual não lida/renovada |
 
-Fontes: refs Git atualizadas; runs 47647465275, 47671067070 e 47689444110; issue #380; consulta Render do serviço/deploys; probe com timeout e leitura posterior de readiness; auditorias independentes nesta pasta. O timeout sem linha correlacionada não demonstra se a requisição chegou à aplicação. A leitura 200 posterior prova somente aquela resposta, não disponibilidade sustentada nem SHA operacional.
+Fontes: refs Git atualizadas; runs 47647465275, 47671067070 e 47689444110; issue #380; consulta Render do serviço/deploys; probes de readiness; logs, eventos e métricas Render consultados nesta auditoria; auditorias independentes nesta pasta. O último timeout sem evidência correlacionada não demonstra se a requisição chegou à aplicação. A resposta 200 intermediária prova somente aquela resposta, não disponibilidade sustentada nem SHA operacional.
 
 ## Findings prioritários
 
@@ -45,7 +45,7 @@ Fontes: refs Git atualizadas; runs 47647465275, 47671067070 e 47689444110; issue
 - F-009/P2: fallbacks amplos incluem `shop=hairdresser` em barbearias, `shop=car_repair` em autoelétrica e `craft` genérico em prestadores; precisão real não foi medida.
 - F-010/F-011/P2: PR #369 habilita egress/enqueue/persistência e compartilha concurrency group.
 - F-012/F-013/P2: migration 0075 pode revalidar constraints no rerun; harness de integração existente aceita DATABASE_URL arbitrária.
-- F-014/P1: readiness teve um timeout e uma leitura posterior HTTP 200; causa e correlação não comprovadas.
+- F-014/P1: readiness teve dois timeouts observados (20 s e 25 s) e uma resposta HTTP 200 entre eles; a causa e a correlação do último probe não foram comprovadas.
 - F-015/P1: última autorização conhecida expirou; valor atual não consultado nem renovado.
 - F-016/P1: backup/restore e preservação de supressões sem prova nesta auditoria.
 - F-018/P1: dois runs históricos chegaram ao endpoint nativo mas o log não prova emails enviados nem zero envios; Gmail SENT/ledger históricos não estão acessíveis nesta auditoria.
@@ -57,9 +57,9 @@ Detalhes: FINDINGS_REGISTER.md.
 | Fase | Status | Evidência/limite |
 |---|---|---|
 | A — auditoria e reconciliação | IN_PROGRESS | branches, migrations Git, PRs, três falhas de pin, provider e qualidade/geografia revalidados; Supabase/backup ainda sem prova |
-| B — correções de código | IN_PROGRESS | patches locais F-005/F-006 validados; F-017 no HML source atual testado 9/9; PR #377 melhora classificação de transporte e CI 7/7, sem provar a causa histórica; validador F-003 integrado à #369, ainda Draft/CI pendente; LQI/geografia sem promoção. Nenhum patch foi implantado |
+| B — correções de código | IN_PROGRESS | patches locais F-005/F-006 validados; F-017 no HML source atual testado 9/9; PR #377 melhora classificação de transporte e CI 7/7, sem provar a causa histórica; validador F-003 integrado à #369, CI exato 47702874855 6/6 PASS, ainda Draft e sem revisão independente. LQI/geografia sem promoção. Nenhum patch foi implantado |
 | C — banco e infraestrutura | BLOCKED | sem prova hosted atual de migrations/ACL; restore controlado não executado |
-| D — validação integral | IN_PROGRESS | CI de PRs existentes e testes locais parciais; concorrência, restore e hosted smoke não executados |
+| D — validação integral | IN_PROGRESS | CI das PRs #369/#377/#378 passa nos HEADs registrados; smoke descartável 47702874901 PASS; integração PostgreSQL e builds no CI. Concorrência hosted, restore hospedado e hosted smoke não executados |
 | E — recuperação operacional | BLOCKED | nenhum SHA comum aprovado; autorização comercial não renovada |
 | F — precisão comercial | IN_PROGRESS | auditoria estática confirmou riscos geográficos e fallbacks amplos; métricas e amostra rotulada não executadas |
 | G — prontidão comercial | NO-GO | não realizar envios; gates e alinhamento não comprovados |
@@ -70,7 +70,7 @@ Esta auditoria não iniciou deploy/restart, migration hosted, alteração de con
 
 ## Próximos passos
 
-1. Aguardar CI do HEAD `c4ba642` da PR #369, revisar os checks no SHA exato e manter Draft até revisão independente; manter diagnostic launcher sem execução por agora.
+1. Obter revisão independente do diff completo no HEAD `c4ba642` da PR #369, reavaliar a thread P2 e manter Draft até os gates de aprovação; manter diagnostic launcher sem execução por agora.
 2. Corrigir no orchestrator HML: FAIL_CLOSED não pode enviar aprovados anteriores; IN_PROGRESS deve parar o slot sem retry.
 3. Adicionar regressão do LQI para bloqueios ausentes, sem presumir uso no Daily-6.
 4. Manter PR #369 Draft e sem dispatch. Separar o ajuste de pin (sem egress) do workflow de diagnóstico, ou redesenhar esse workflow como read-only antes de qualquer execução.

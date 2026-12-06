@@ -11,7 +11,7 @@ Este bloco é a fonte atual. O snapshot histórico começa abaixo e não represe
 | Render HML live | 163b6aae13d749387c6834da100b1d149b7c01b6 |
 | Scheduler pin | 5dcd58f33d47768259e95e5c289e2e1a8a72697d |
 | Último slot natural auditado | run 47671067070 parou fail-closed no gate de pin; discovery/provider/Gmail skipped |
-| Readiness | timeout anterior e HTTP 200 posterior; causa do timeout NOT_PROVEN |
+| Readiness | GET único em 2026-12-06T18:23Z expirou em 20 s sem body; query de request logs para `/health/ready` entre 18:15–18:25Z não retornou linhas; causa/ingress NOT_PROVEN |
 | Supabase migrations/ACL/scheduler | NOT_PROVEN nesta revalidação; sem conector Supabase disponível |
 | Autorização comercial | último timestamp conhecido expirou em 2026-09-25T17:22:29Z; não renovada |
 | Deploy, migration hosted, provider ou Gmail nesta auditoria | NOT_RUN |

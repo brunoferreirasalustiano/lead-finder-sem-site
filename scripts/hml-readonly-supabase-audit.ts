@@ -68,16 +68,19 @@ const allowedFailureConstraints = [
 ];
 const expectedCollectionJobsPolicies = {
   lead_finder_discovery_runtime_collection_jobs_select: {
+    permissive: 'PERMISSIVE',
     command: 'SELECT',
     using: 'true',
     check: null,
   },
   lead_finder_discovery_runtime_collection_jobs_insert: {
+    permissive: 'PERMISSIVE',
     command: 'INSERT',
     using: null,
     check: 'true',
   },
   lead_finder_discovery_runtime_collection_jobs_update: {
+    permissive: 'PERMISSIVE',
     command: 'UPDATE',
     using: 'true',
     check: 'true',
@@ -98,10 +101,21 @@ type DatabaseSessionGuard = Readonly<{
 }>;
 type CollectionJobsPolicy = Readonly<{
   policyname: string;
+  permissive: 'PERMISSIVE' | 'RESTRICTIVE';
   command: string;
   roles: readonly string[];
   using_expression: string | null;
   check_expression: string | null;
+}>;
+type CollectionJobsRuntimePrivileges = Readonly<{
+  can_use_public_schema: boolean;
+  can_select: boolean;
+  can_insert: boolean;
+  table_wide_update: boolean;
+  can_delete: boolean;
+  can_truncate: boolean;
+  can_reference: boolean;
+  can_trigger: boolean;
 }>;
 type RuntimeRoleAttributes = Readonly<{
   can_login: boolean;
@@ -316,6 +330,23 @@ export function isAuditContractSuccessful(result: Record<string, unknown>): bool
   return result.auditStatus === 'COMPLETED' && result.collectionJobsContractStatus === 'PASS';
 }
 
+export function collectionJobsRuntimePrivilegesMatchContract(
+  privileges: CollectionJobsRuntimePrivileges | null | undefined,
+  exactUpdateColumnAllowlist: boolean,
+): boolean {
+  return Boolean(
+    privileges?.can_use_public_schema &&
+    privileges.can_select &&
+    privileges.can_insert &&
+    !privileges.table_wide_update &&
+    !privileges.can_delete &&
+    !privileges.can_truncate &&
+    !privileges.can_reference &&
+    !privileges.can_trigger &&
+    exactUpdateColumnAllowlist,
+  );
+}
+
 function normalizePolicyExpression(value: string | null): string | null {
   return value === null ? null : value.toLowerCase().replace(/[()\s]/g, '');
 }
@@ -330,6 +361,7 @@ export function collectionJobsPoliciesMatchContract(
     const row = rows.find((candidate) => candidate.policyname === name);
     return Boolean(
       row &&
+      row.permissive === expected.permissive &&
       row.command === expected.command &&
       row.roles.length === 1 &&
       row.roles[0] === 'lead_finder_discovery_runtime' &&
@@ -645,23 +677,16 @@ async function collectAudit(connectionString: string): Promise<Record<string, un
     const runtimePrivileges =
       table?.present && runtimeRole
         ? (
-            await connection<
-              {
-                can_select: boolean;
-                can_insert: boolean;
-                table_wide_update: boolean;
-                can_delete: boolean;
-                can_truncate: boolean;
-                can_use_public_schema: boolean;
-              }[]
-            >`
+            await connection<CollectionJobsRuntimePrivileges[]>`
             SELECT
               has_schema_privilege('lead_finder_discovery_runtime', 'public', 'USAGE') AS can_use_public_schema,
               has_table_privilege('lead_finder_discovery_runtime', 'public.collection_jobs', 'SELECT') AS can_select,
               has_table_privilege('lead_finder_discovery_runtime', 'public.collection_jobs', 'INSERT') AS can_insert,
               has_table_privilege('lead_finder_discovery_runtime', 'public.collection_jobs', 'UPDATE') AS table_wide_update,
               has_table_privilege('lead_finder_discovery_runtime', 'public.collection_jobs', 'DELETE') AS can_delete,
-              has_table_privilege('lead_finder_discovery_runtime', 'public.collection_jobs', 'TRUNCATE') AS can_truncate
+              has_table_privilege('lead_finder_discovery_runtime', 'public.collection_jobs', 'TRUNCATE') AS can_truncate,
+              has_table_privilege('lead_finder_discovery_runtime', 'public.collection_jobs', 'REFERENCES') AS can_reference,
+              has_table_privilege('lead_finder_discovery_runtime', 'public.collection_jobs', 'TRIGGER') AS can_trigger
           `
           )[0]
         : null;
@@ -768,6 +793,7 @@ async function collectAudit(connectionString: string): Promise<Record<string, un
       ? await connection<CollectionJobsPolicy[]>`
           SELECT
             policyname::text AS policyname,
+            permissive::text AS permissive,
             cmd::text AS command,
             roles::text[] AS roles,
             qual::text AS using_expression,
@@ -809,6 +835,10 @@ async function collectAudit(connectionString: string): Promise<Record<string, un
       runtimeRole,
       membership,
     );
+    const runtimeTablePrivilegesMatchContract = collectionJobsRuntimePrivilegesMatchContract(
+      runtimePrivileges,
+      exactUpdateColumnAllowlist,
+    );
     const rlsContractPass = Boolean(
       table?.rls_enabled &&
       (table.rls_forced || !runtimeRoleOwnsCollectionJobs) &&
@@ -834,13 +864,7 @@ async function collectAudit(connectionString: string): Promise<Record<string, un
       diagnosticChecksValidated,
       diagnosticChecksMatchContract,
       runtimeRoleAttributeChecksPass,
-      Boolean(runtimePrivileges?.can_use_public_schema),
-      Boolean(runtimePrivileges?.can_select),
-      Boolean(runtimePrivileges?.can_insert),
-      !tableWideUpdate,
-      !runtimePrivileges?.can_delete,
-      !runtimePrivileges?.can_truncate,
-      exactUpdateColumnAllowlist,
+      runtimeTablePrivilegesMatchContract,
       rlsContractPass,
       publicExposureAbsent,
       Boolean(exposure?.service_role_present),
@@ -896,10 +920,13 @@ async function collectAudit(connectionString: string): Promise<Record<string, un
             collectionJobsTableWideUpdate: tableWideUpdate,
             collectionJobsDelete: Boolean(runtimePrivileges?.can_delete),
             collectionJobsTruncate: Boolean(runtimePrivileges?.can_truncate),
+            collectionJobsReferences: Boolean(runtimePrivileges?.can_reference),
+            collectionJobsTrigger: Boolean(runtimePrivileges?.can_trigger),
             exactCollectionJobsUpdateColumnAllowlist: exactUpdateColumnAllowlist,
             rlsEnabled: Boolean(table?.rls_enabled),
             rlsForced: Boolean(table?.rls_forced),
             policyCount: policyRows.length,
+            policiesPermissive: policyRows.every((row) => row.permissive === 'PERMISSIVE'),
             policiesMatchContract,
             rlsContractPass,
           }

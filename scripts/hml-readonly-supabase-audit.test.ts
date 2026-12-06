@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import {
   matchesExpectedHmlProject,
   collectionJobsPoliciesMatchContract,
+  collectionJobsRuntimePrivilegesMatchContract,
   diagnosticConstraintDefinitionMatches,
   evaluateDatabaseContract,
   isAuditContractSuccessful,
@@ -288,6 +289,7 @@ describe('HML read-only database audit contract', () => {
     const policies = [
       {
         policyname: 'lead_finder_discovery_runtime_collection_jobs_select',
+        permissive: 'PERMISSIVE' as const,
         command: 'SELECT',
         roles: ['lead_finder_discovery_runtime'],
         using_expression: 'true',
@@ -295,6 +297,7 @@ describe('HML read-only database audit contract', () => {
       },
       {
         policyname: 'lead_finder_discovery_runtime_collection_jobs_insert',
+        permissive: 'PERMISSIVE' as const,
         command: 'INSERT',
         roles: ['lead_finder_discovery_runtime'],
         using_expression: null,
@@ -302,6 +305,7 @@ describe('HML read-only database audit contract', () => {
       },
       {
         policyname: 'lead_finder_discovery_runtime_collection_jobs_update',
+        permissive: 'PERMISSIVE' as const,
         command: 'UPDATE',
         roles: ['lead_finder_discovery_runtime'],
         using_expression: 'true',
@@ -310,10 +314,18 @@ describe('HML read-only database audit contract', () => {
     ];
     expect(collectionJobsPoliciesMatchContract(policies)).toBe(true);
     expect(
+      collectionJobsPoliciesMatchContract(
+        policies.map((policy, index) =>
+          index === 0 ? { ...policy, permissive: 'RESTRICTIVE' as const } : policy,
+        ),
+      ),
+    ).toBe(false);
+    expect(
       collectionJobsPoliciesMatchContract([
         ...policies,
         {
           policyname: 'unexpected_public_collection_jobs_policy',
+          permissive: 'PERMISSIVE',
           command: 'ALL',
           roles: ['public'],
           using_expression: 'true',
@@ -321,6 +333,34 @@ describe('HML read-only database audit contract', () => {
         },
       ]),
     ).toBe(false);
+  });
+
+  it('requires the runtime table privilege allowlist, including no REFERENCES or TRIGGER', () => {
+    const expectedPrivileges = {
+      can_use_public_schema: true,
+      can_select: true,
+      can_insert: true,
+      table_wide_update: false,
+      can_delete: false,
+      can_truncate: false,
+      can_reference: false,
+      can_trigger: false,
+    };
+
+    expect(collectionJobsRuntimePrivilegesMatchContract(expectedPrivileges, true)).toBe(true);
+    expect(
+      collectionJobsRuntimePrivilegesMatchContract(
+        { ...expectedPrivileges, can_reference: true },
+        true,
+      ),
+    ).toBe(false);
+    expect(
+      collectionJobsRuntimePrivilegesMatchContract(
+        { ...expectedPrivileges, can_trigger: true },
+        true,
+      ),
+    ).toBe(false);
+    expect(collectionJobsRuntimePrivilegesMatchContract(expectedPrivileges, false)).toBe(false);
   });
 
   it('reports absent remote registry as not comparable, not as a parity pass', () => {
@@ -400,6 +440,12 @@ describe('HML read-only database audit contract', () => {
     expect(source).toContain(
       "has_table_privilege(role_record.rolname, 'public.collection_jobs', 'TRIGGER')",
     );
+    expect(source).toContain(
+      "has_table_privilege('lead_finder_discovery_runtime', 'public.collection_jobs', 'REFERENCES')",
+    );
+    expect(source).toContain(
+      "has_table_privilege('lead_finder_discovery_runtime', 'public.collection_jobs', 'TRIGGER')",
+    );
     expect(source).toContain('pg_has_role(');
     expect(source).toContain('non_superuser_member_of_runtime_role');
     expect(source).toContain('!role.inherits_privileges');
@@ -408,6 +454,9 @@ describe('HML read-only database audit contract', () => {
       "has_schema_privilege('lead_finder_discovery_runtime', 'public', 'USAGE')",
     );
     expect(source).toContain('collectionJobsSchemaUsage');
+    expect(source).toContain('collectionJobsRuntimePrivilegesMatchContract');
+    expect(source).toContain('permissive::text AS permissive');
+    expect(source).toContain('row.permissive === expected.permissive');
     expect(source).not.toMatch(/SELECT\s+(?:payload|email|phone|address)\s+FROM/i);
     expect(source).not.toMatch(
       /connection`\s*(?:INSERT|UPDATE|DELETE|ALTER|GRANT|CREATE|DROP|TRUNCATE|COPY)\b/i,

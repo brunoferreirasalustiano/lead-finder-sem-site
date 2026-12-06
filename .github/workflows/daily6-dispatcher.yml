@@ -572,7 +572,7 @@ jobs:
           "$GITHUB_WORKSPACE/hml-worker/node_modules/.bin/tsx" \
             "$GITHUB_WORKSPACE/scripts/daily6-terminal-result.ts" \
             "$response_file" "$expected_batch_id"
-          printf '%s' "$response" | jq -r '"DAILY6_REPORT=" + ({discovered,finalistsEvaluated,autoApproved,ready,providerCalls,sent,delivered,failed,ambiguous,stopReason,rejectionReasons,batchStatus,batchTerminalReason} | tojson)'
+          printf '%s' "$response" | jq -r '"DAILY6_REPORT=" + ({discovered,finalistsEvaluated,autoApproved,targetReached,ready,providerCalls,sent,delivered,failed,ambiguous,replayed,stopReason,rejectionReasons,batchStatus,batchTerminalReason} | tojson)'
           echo 'daily6_native_slot=PASS'
 
       - name: Finalize Supabase scheduler dispatch

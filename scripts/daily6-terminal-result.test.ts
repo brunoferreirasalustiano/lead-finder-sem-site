@@ -13,6 +13,14 @@ const completedResult = (overrides: Record<string, unknown> = {}) => ({
   batchStatus: 'COMPLETED',
   batchTerminalReason: 'NO_ELIGIBLE_CANDIDATES',
   stopReason: 'NO_ELIGIBLE_CANDIDATES',
+  discovered: 0,
+  cheapFilterRejected: 0,
+  ranked: 0,
+  finalistsEvaluated: 0,
+  enriched: 0,
+  autoApproved: 0,
+  targetReached: false,
+  ready: 0,
   sent: 0,
   delivered: 0,
   failed: 0,
@@ -34,9 +42,18 @@ describe('Daily-6 terminal result contract', () => {
     expect(
       validateDaily6TerminalResult(
         completedResult({
+          discovered: 2,
+          ranked: 2,
+          finalistsEvaluated: 2,
+          enriched: 2,
+          autoApproved: 2,
+          targetReached: true,
+          ready: 2,
           sent: 2,
           delivered: 2,
           providerCalls: 2,
+          stopReason: 'TARGET_APPROVED_REACHED',
+          batchTerminalReason: 'TARGET_APPROVED_REACHED',
         }),
         batchId,
       ).ok,
@@ -47,6 +64,13 @@ describe('Daily-6 terminal result contract', () => {
     expect(
       validateDaily6TerminalResult(
         completedResult({
+          discovered: 2,
+          ranked: 2,
+          finalistsEvaluated: 2,
+          enriched: 2,
+          autoApproved: 2,
+          targetReached: true,
+          ready: 1,
           sent: 1,
           delivered: 1,
           providerCalls: 0,
@@ -89,6 +113,13 @@ describe('Daily-6 terminal result contract', () => {
     expect(
       validateDaily6TerminalResult(
         completedResult({
+          discovered: 2,
+          ranked: 2,
+          finalistsEvaluated: 2,
+          enriched: 2,
+          autoApproved: 2,
+          targetReached: true,
+          ready: 2,
           sent: 2,
           delivered: 2,
           providerCalls: 3,
@@ -101,6 +132,13 @@ describe('Daily-6 terminal result contract', () => {
     expect(
       validateDaily6TerminalResult(
         completedResult({
+          discovered: 2,
+          ranked: 2,
+          finalistsEvaluated: 2,
+          enriched: 2,
+          autoApproved: 2,
+          targetReached: true,
+          ready: 2,
           sent: 1,
           delivered: 1,
           providerCalls: 2,
@@ -119,6 +157,10 @@ describe('Daily-6 terminal result contract', () => {
     expect(
       validateDaily6TerminalResult(
         completedResult({
+          discovered: 15,
+          ranked: 15,
+          finalistsEvaluated: 15,
+          enriched: 15,
           stopReason: 'MAX_FINALISTS_REACHED',
           batchTerminalReason: 'NO_ELIGIBLE_CANDIDATES',
         }),
@@ -151,8 +193,163 @@ describe('Daily-6 terminal result contract', () => {
       validateDaily6TerminalResult(completedResult({ sent: 3, delivered: 3 }), batchId).reason,
     ).toBe('SEND_LIMIT_EXCEEDED');
     expect(
-      validateDaily6TerminalResult(completedResult({ sent: 1, delivered: 0 }), batchId).reason,
+      validateDaily6TerminalResult(
+        completedResult({
+          discovered: 1,
+          ranked: 1,
+          finalistsEvaluated: 1,
+          enriched: 1,
+          autoApproved: 1,
+          ready: 1,
+          sent: 1,
+          delivered: 0,
+        }),
+        batchId,
+      ).reason,
     ).toBe('DELIVERY_COUNT_MISMATCH');
+  });
+
+  it('rejects impossible approval, preparation, delivery, and target counters', () => {
+    expect(
+      validateDaily6TerminalResult(
+        completedResult({
+          discovered: 1,
+          ranked: 1,
+          finalistsEvaluated: 1,
+          enriched: 1,
+          autoApproved: 2,
+          targetReached: true,
+        }),
+        batchId,
+      ).reason,
+    ).toBe('COUNTER_RELATIONSHIP_INVALID');
+    expect(
+      validateDaily6TerminalResult(
+        completedResult({
+          discovered: 3,
+          ranked: 3,
+          finalistsEvaluated: 3,
+          enriched: 3,
+          autoApproved: 3,
+        }),
+        batchId,
+      ).reason,
+    ).toBe('APPROVED_LIMIT_EXCEEDED');
+    expect(
+      validateDaily6TerminalResult(
+        completedResult({
+          discovered: 2,
+          ranked: 2,
+          finalistsEvaluated: 2,
+          enriched: 2,
+          autoApproved: 2,
+          ready: 1,
+          sent: 2,
+          delivered: 2,
+        }),
+        batchId,
+      ).reason,
+    ).toBe('COUNTER_RELATIONSHIP_INVALID');
+    expect(
+      validateDaily6TerminalResult(
+        completedResult({
+          discovered: 2,
+          ranked: 2,
+          finalistsEvaluated: 2,
+          enriched: 2,
+          autoApproved: 2,
+          targetReached: false,
+        }),
+        batchId,
+      ).reason,
+    ).toBe('TARGET_REACHED_MISMATCH');
+  });
+
+  it('rejects terminal reasons that contradict the approved target', () => {
+    expect(
+      validateDaily6TerminalResult(
+        completedResult({
+          discovered: 2,
+          ranked: 2,
+          finalistsEvaluated: 2,
+          enriched: 2,
+          autoApproved: 2,
+          targetReached: true,
+          stopReason: 'NO_ELIGIBLE_CANDIDATES',
+          batchTerminalReason: 'NO_ELIGIBLE_CANDIDATES',
+        }),
+        batchId,
+      ).reason,
+    ).toBe('TERMINAL_REASON_COUNTER_MISMATCH');
+    expect(
+      validateDaily6TerminalResult(
+        completedResult({
+          discovered: 1,
+          ranked: 1,
+          finalistsEvaluated: 1,
+          enriched: 1,
+          autoApproved: 1,
+          targetReached: false,
+          ready: 1,
+          sent: 1,
+          delivered: 1,
+          stopReason: 'TARGET_APPROVED_REACHED',
+          batchTerminalReason: 'TARGET_APPROVED_REACHED',
+        }),
+        batchId,
+      ).reason,
+    ).toBe('TERMINAL_REASON_COUNTER_MISMATCH');
+  });
+
+  it('rejects counters above the pinned discovery and finalist limits', () => {
+    expect(
+      validateDaily6TerminalResult(completedResult({ discovered: 41, ranked: 41 }), batchId).reason,
+    ).toBe('DISCOVERY_LIMIT_EXCEEDED');
+    expect(
+      validateDaily6TerminalResult(
+        completedResult({
+          discovered: 16,
+          ranked: 16,
+          finalistsEvaluated: 16,
+          enriched: 16,
+          stopReason: 'MAX_FINALISTS_REACHED',
+          batchTerminalReason: 'MAX_FINALISTS_REACHED',
+        }),
+        batchId,
+      ).reason,
+    ).toBe('FINALIST_LIMIT_EXCEEDED');
+  });
+
+  it('rejects inconsistent ranking, enrichment, and no-more-candidates counters', () => {
+    expect(
+      validateDaily6TerminalResult(completedResult({ discovered: 2, ranked: 1 }), batchId).reason,
+    ).toBe('COUNTER_RELATIONSHIP_INVALID');
+    expect(
+      validateDaily6TerminalResult(
+        completedResult({
+          discovered: 3,
+          ranked: 3,
+          finalistsEvaluated: 2,
+          enriched: 2,
+          stopReason: 'NO_ELIGIBLE_CANDIDATES',
+          batchTerminalReason: 'NO_ELIGIBLE_CANDIDATES',
+        }),
+        batchId,
+      ).reason,
+    ).toBe('TERMINAL_REASON_COUNTER_MISMATCH');
+    expect(
+      validateDaily6TerminalResult(
+        completedResult({
+          discovered: 3,
+          ranked: 3,
+          finalistsEvaluated: 3,
+          enriched: 2,
+          stopReason: 'NO_ELIGIBLE_CANDIDATES',
+          batchTerminalReason: 'NO_ELIGIBLE_CANDIDATES',
+        }),
+        batchId,
+      ).reason,
+    ).toBe('COUNTER_RELATIONSHIP_INVALID');
   });
 
   it('returns a fixed error class for invalid JSON without echoing the body', () => {

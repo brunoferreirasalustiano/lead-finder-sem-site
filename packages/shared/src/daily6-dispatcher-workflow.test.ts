@@ -217,6 +217,22 @@ describe('native Daily-6 scheduler authorization gate', () => {
     expect(runSlot).not.toContain('--fail-with-body');
   });
 
+  it('logs only allowlisted aggregate fields after terminal-result validation', () => {
+    const runSlotStart = workflow.indexOf('- name: Run one authenticated native Daily-6 slot');
+    const runSlot = workflow.slice(runSlotStart);
+    const validation = runSlot.indexOf('scripts/daily6-terminal-result.ts');
+    const summary = runSlot.indexOf('DAILY6_REPORT=');
+    const success = runSlot.indexOf("echo 'daily6_native_slot=PASS'");
+
+    expect(validation).toBeGreaterThanOrEqual(0);
+    expect(summary).toBeGreaterThan(validation);
+    expect(success).toBeGreaterThan(summary);
+    expect(runSlot).toContain('autoApproved,targetReached,ready,providerCalls,sent,delivered');
+    expect(runSlot).toContain('ambiguous,replayed,stopReason,rejectionReasons');
+    expect(runSlot).not.toContain('echo "$response"');
+    expect(runSlot).not.toContain('cat "$response_file"');
+  });
+
   it('proves the loaded runtime contract once before checking identity or enqueueing', () => {
     const readinessStart = workflow.indexOf('- name: Verify HML readiness');
     const preflightStart = workflow.indexOf('- name: Verify loaded Daily-6 runtime contract');

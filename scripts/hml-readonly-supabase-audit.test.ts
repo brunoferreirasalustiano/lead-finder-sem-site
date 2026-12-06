@@ -110,36 +110,345 @@ function dynamicExecutionEscapes(source: string): string[] {
   const loaders: string[] = [];
   const vmExecutionMethods = new Set(['runInContext', 'runInNewContext', 'runInThisContext']);
   const runtimeGlobalAliases = new Set(['globalThis', 'module', 'process']);
+  const runtimeGlobalProperties = new Set(['globalThis', 'module', 'process']);
+  const definitelyUndefinedAliases = new Set<string>();
+  const possiblyUndefinedAliases = new Set<string>();
+  const dynamicCodeProperties = new Set(['eval', 'Function', 'AsyncFunction']);
+  const dynamicCodeDestructuringSources: string[] = [];
+  const typeAliases = new Map<string, ts.TypeAliasDeclaration>();
+  const typeParameterNames = new Set<string>();
   const aliasEdges: Array<{ alias: string; source: string }> = [];
+  const defaultAliasEdges: Array<{
+    alias: string;
+    candidate: ts.Expression;
+    fallback: ts.Expression;
+    activated: boolean;
+  }> = [];
+  const propertyAliasEdges: Array<{
+    alias: string;
+    sourceObject: string;
+    propertyName: string;
+  }> = [];
+  const dynamicGlobalDestructuringSources: string[] = [];
   const staticPropertyName = (node: ts.Expression): string | undefined =>
     ts.isStringLiteral(node) ||
     ts.isNoSubstitutionTemplateLiteral(node) ||
     ts.isNumericLiteral(node)
       ? node.text
       : undefined;
+  const unwrapExpression = (expression: ts.Expression): ts.Expression => {
+    if (
+      ts.isParenthesizedExpression(expression) ||
+      ts.isAsExpression(expression) ||
+      ts.isTypeAssertionExpression(expression) ||
+      ts.isNonNullExpression(expression) ||
+      ts.isAwaitExpression(expression) ||
+      ts.isSatisfiesExpression(expression)
+    ) {
+      return unwrapExpression(expression.expression);
+    }
+    return expression;
+  };
+  const directIdentifier = (expression: ts.Expression): string | undefined => {
+    const unwrapped = unwrapExpression(expression);
+    return ts.isIdentifier(unwrapped) ? unwrapped.text : undefined;
+  };
+  const staticAccessName = (expression: ts.Expression): string | undefined => {
+    if (ts.isPropertyAccessExpression(expression)) return expression.name.text;
+    if (ts.isElementAccessExpression(expression) && expression.argumentExpression) {
+      return staticPropertyName(expression.argumentExpression);
+    }
+    return undefined;
+  };
+  const runtimeGlobalSource = (expression: ts.Expression): string | undefined => {
+    const direct = directIdentifier(expression);
+    if (direct) return direct;
+    if (ts.isPropertyAccessExpression(expression) || ts.isElementAccessExpression(expression)) {
+      const sourceObject = directIdentifier(expression.expression);
+      const propertyName = staticAccessName(expression);
+      if (sourceObject && propertyName && runtimeGlobalProperties.has(propertyName)) {
+        return sourceObject;
+      }
+    }
+    return undefined;
+  };
   const rootIdentifier = (expression: ts.Expression): string | undefined => {
-    if (ts.isIdentifier(expression)) return expression.text;
+    const direct = directIdentifier(expression);
+    if (direct) return direct;
     if (ts.isPropertyAccessExpression(expression) || ts.isElementAccessExpression(expression)) {
       return rootIdentifier(expression.expression);
     }
     return undefined;
   };
+  const isDefinitelyUndefined = (expression: ts.Expression): boolean => {
+    const unwrapped = unwrapExpression(expression);
+    return (
+      (ts.isIdentifier(unwrapped) &&
+        (unwrapped.text === 'undefined' || definitelyUndefinedAliases.has(unwrapped.text))) ||
+      ts.isVoidExpression(unwrapped)
+    );
+  };
+  const mayBeUndefined = (expression: ts.Expression): boolean => {
+    const unwrapped = unwrapExpression(expression);
+    return (
+      isDefinitelyUndefined(unwrapped) ||
+      (ts.isIdentifier(unwrapped) && possiblyUndefinedAliases.has(unwrapped.text))
+    );
+  };
+  const typeMayBeUndefined = (
+    type: ts.TypeNode | undefined,
+    substitutions = new Map<string, ts.TypeNode>(),
+    visitedAliases = new Set<string>(),
+  ): boolean => {
+    if (!type) return false;
+    if (ts.isParenthesizedTypeNode(type)) {
+      return typeMayBeUndefined(type.type, substitutions, visitedAliases);
+    }
+    if (ts.isUnionTypeNode(type)) {
+      return type.types.some((member) => typeMayBeUndefined(member, substitutions, visitedAliases));
+    }
+    if (type.kind === ts.SyntaxKind.UndefinedKeyword) return true;
+    if (ts.isLiteralTypeNode(type) && type.literal.kind === ts.SyntaxKind.UndefinedKeyword) {
+      return true;
+    }
+    if (ts.isTypeReferenceNode(type) && ts.isIdentifier(type.typeName)) {
+      const name = type.typeName.text;
+      if (name === 'undefined') return true;
+      const substitution = substitutions.get(name);
+      if (substitution) return typeMayBeUndefined(substitution, substitutions, visitedAliases);
+      if (typeParameterNames.has(name)) return true;
+      const alias = typeAliases.get(name);
+      if (!alias || visitedAliases.has(name)) return false;
+      const nextSubstitutions = new Map(substitutions);
+      alias.typeParameters?.forEach((parameter, index) => {
+        const argument = type.typeArguments?.[index];
+        if (argument && ts.isIdentifier(parameter.name)) {
+          const priorSubstitution =
+            ts.isTypeReferenceNode(argument) && ts.isIdentifier(argument.typeName)
+              ? substitutions.get(argument.typeName.text)
+              : undefined;
+          nextSubstitutions.set(parameter.name.text, priorSubstitution ?? argument);
+        }
+      });
+      const nextVisitedAliases = new Set(visitedAliases);
+      nextVisitedAliases.add(name);
+      return typeMayBeUndefined(alias.type, nextSubstitutions, nextVisitedAliases);
+    }
+    return false;
+  };
+  const trackAlias = (alias: string, expression: ts.Expression): void => {
+    if (isDefinitelyUndefined(expression)) {
+      definitelyUndefinedAliases.add(alias);
+      possiblyUndefinedAliases.add(alias);
+      return;
+    }
+    const source = directIdentifier(expression);
+    if (source) {
+      aliasEdges.push({ alias, source });
+      if (possiblyUndefinedAliases.has(source)) possiblyUndefinedAliases.add(alias);
+      return;
+    }
+    if (!ts.isPropertyAccessExpression(expression) && !ts.isElementAccessExpression(expression)) {
+      return;
+    }
+    const sourceObject = directIdentifier(expression.expression);
+    const propertyName = staticAccessName(expression);
+    if (sourceObject && propertyName && runtimeGlobalProperties.has(propertyName)) {
+      propertyAliasEdges.push({ alias, sourceObject, propertyName });
+    }
+  };
+  const arrayGlobalSources = (array: ts.ArrayLiteralExpression): string[] => {
+    const sources: string[] = [];
+    for (const element of array.elements) {
+      if (ts.isOmittedExpression(element)) continue;
+      const expression = ts.isSpreadElement(element) ? element.expression : element;
+      const source = runtimeGlobalSource(expression);
+      if (source) {
+        sources.push(source);
+        continue;
+      }
+      const unwrapped = unwrapExpression(expression);
+      if (ts.isArrayLiteralExpression(unwrapped)) {
+        sources.push(...arrayGlobalSources(unwrapped));
+      }
+    }
+    return sources;
+  };
 
   const collectAliases = (node: ts.Node): void => {
-    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer) {
-      const source = rootIdentifier(node.initializer);
-      if (source) aliasEdges.push({ alias: node.name.text, source });
+    if (
+      ts.isParameter(node) &&
+      ts.isIdentifier(node.name) &&
+      !node.initializer &&
+      (node.questionToken || typeMayBeUndefined(node.type))
+    ) {
+      possiblyUndefinedAliases.add(node.name.text);
+    }
+    if (ts.isArrayLiteralExpression(node)) {
+      dynamicGlobalDestructuringSources.push(...arrayGlobalSources(node));
+    }
+    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name)) {
+      if (node.initializer) {
+        trackAlias(node.name.text, node.initializer);
+      } else {
+        possiblyUndefinedAliases.add(node.name.text);
+      }
     }
     if (
-      ts.isBinaryExpression(node) &&
-      node.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
-      ts.isIdentifier(node.left)
+      ts.isVariableDeclaration(node) &&
+      ts.isObjectBindingPattern(node.name) &&
+      node.initializer
     ) {
-      const source = rootIdentifier(node.right);
-      if (source) aliasEdges.push({ alias: node.left.text, source });
+      const sourceObject = directIdentifier(node.initializer);
+      const sourceRoot = runtimeGlobalSource(node.initializer);
+      for (const element of node.name.elements) {
+        if (element.dotDotDotToken) {
+          const source = sourceObject ?? sourceRoot;
+          if (source) dynamicGlobalDestructuringSources.push(source);
+          continue;
+        }
+        if (!ts.isIdentifier(element.name)) continue;
+        const property = element.propertyName ?? element.name;
+        const propertyName = ts.isComputedPropertyName(property)
+          ? staticPropertyName(property.expression)
+          : ts.isIdentifier(property) || ts.isStringLiteral(property)
+            ? property.text
+            : undefined;
+        if (sourceObject && propertyName && runtimeGlobalProperties.has(propertyName)) {
+          propertyAliasEdges.push({ alias: element.name.text, sourceObject, propertyName });
+        } else if (sourceObject && propertyName && dynamicCodeProperties.has(propertyName)) {
+          dynamicCodeDestructuringSources.push(sourceObject);
+        } else if (ts.isComputedPropertyName(property) && !propertyName && sourceRoot) {
+          dynamicGlobalDestructuringSources.push(sourceRoot);
+        }
+      }
+    }
+    if (
+      ts.isVariableDeclaration(node) &&
+      ts.isArrayBindingPattern(node.name) &&
+      ts.isArrayLiteralExpression(unwrapExpression(node.initializer))
+    ) {
+      const initializer = unwrapExpression(node.initializer) as ts.ArrayLiteralExpression;
+      node.name.elements.forEach((element, index) => {
+        const value = initializer.elements[index];
+        if (!ts.isBindingElement(element) || !ts.isIdentifier(element.name)) return;
+        if (element.dotDotDotToken) {
+          for (const item of initializer.elements) {
+            if (ts.isOmittedExpression(item) || ts.isSpreadElement(item)) continue;
+            const source = runtimeGlobalSource(item);
+            if (source) dynamicGlobalDestructuringSources.push(source);
+          }
+          return;
+        }
+        if (value && !ts.isOmittedExpression(value) && !ts.isSpreadElement(value)) {
+          if (element.initializer) {
+            defaultAliasEdges.push({
+              alias: element.name.text,
+              candidate: value,
+              fallback: element.initializer,
+              activated: false,
+            });
+          }
+          trackAlias(element.name.text, value);
+        } else if (element.initializer) {
+          trackAlias(element.name.text, element.initializer);
+        }
+      });
+    }
+    if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
+      const target = unwrapExpression(node.left);
+      if (ts.isIdentifier(target)) {
+        trackAlias(target.text, node.right);
+      } else if (
+        ts.isArrayLiteralExpression(target) &&
+        ts.isArrayLiteralExpression(unwrapExpression(node.right))
+      ) {
+        const values = unwrapExpression(node.right) as ts.ArrayLiteralExpression;
+        target.elements.forEach((element, index) => {
+          const value = values.elements[index];
+          if (ts.isSpreadElement(element)) {
+            for (const item of values.elements) {
+              if (ts.isOmittedExpression(item) || ts.isSpreadElement(item)) continue;
+              const source = runtimeGlobalSource(item);
+              if (source) dynamicGlobalDestructuringSources.push(source);
+            }
+            return;
+          }
+          const defaultValue =
+            ts.isBinaryExpression(element) &&
+            element.operatorToken.kind === ts.SyntaxKind.EqualsToken
+              ? element.right
+              : undefined;
+          const binding = defaultValue ? element.left : element;
+          if (!ts.isIdentifier(binding)) return;
+          if (value && !ts.isOmittedExpression(value) && !ts.isSpreadElement(value)) {
+            if (defaultValue) {
+              defaultAliasEdges.push({
+                alias: binding.text,
+                candidate: value,
+                fallback: defaultValue,
+                activated: false,
+              });
+            }
+            trackAlias(binding.text, value);
+          } else if (defaultValue) {
+            trackAlias(binding.text, defaultValue);
+          }
+        });
+      } else if (ts.isObjectLiteralExpression(target)) {
+        const sourceObject = directIdentifier(node.right);
+        const sourceRoot = runtimeGlobalSource(node.right);
+        for (const property of target.properties) {
+          if (ts.isPropertyAssignment(property)) {
+            const propertyName = ts.isComputedPropertyName(property.name)
+              ? staticPropertyName(property.name.expression)
+              : ts.isIdentifier(property.name) || ts.isStringLiteral(property.name)
+                ? property.name.text
+                : undefined;
+            const initializer = unwrapExpression(property.initializer);
+            const alias =
+              directIdentifier(initializer) ??
+              (ts.isBinaryExpression(initializer) &&
+              initializer.operatorToken.kind === ts.SyntaxKind.EqualsToken
+                ? directIdentifier(initializer.left)
+                : undefined);
+            if (
+              sourceObject &&
+              alias &&
+              propertyName &&
+              runtimeGlobalProperties.has(propertyName)
+            ) {
+              propertyAliasEdges.push({ alias, sourceObject, propertyName });
+            } else if (sourceObject && propertyName && dynamicCodeProperties.has(propertyName)) {
+              dynamicCodeDestructuringSources.push(sourceObject);
+            } else if (ts.isComputedPropertyName(property.name) && !propertyName && sourceRoot) {
+              dynamicGlobalDestructuringSources.push(sourceRoot);
+            }
+          } else if (ts.isShorthandPropertyAssignment(property)) {
+            const propertyName = property.name.text;
+            if (sourceObject && runtimeGlobalProperties.has(propertyName)) {
+              propertyAliasEdges.push({
+                alias: propertyName,
+                sourceObject,
+                propertyName,
+              });
+            }
+          } else if (ts.isSpreadAssignment(property) && sourceRoot) {
+            dynamicGlobalDestructuringSources.push(sourceRoot);
+          }
+        }
+      }
     }
     ts.forEachChild(node, collectAliases);
   };
+  const collectTypeAliases = (node: ts.Node): void => {
+    if (ts.isTypeAliasDeclaration(node)) typeAliases.set(node.name.text, node);
+    if (ts.isTypeParameterDeclaration(node) && ts.isIdentifier(node.name)) {
+      typeParameterNames.add(node.name.text);
+    }
+    ts.forEachChild(node, collectTypeAliases);
+  };
+  collectTypeAliases(sourceFile);
   collectAliases(sourceFile);
   let addedAlias = true;
   while (addedAlias) {
@@ -149,7 +458,41 @@ function dynamicExecutionEscapes(source: string): string[] {
         runtimeGlobalAliases.add(edge.alias);
         addedAlias = true;
       }
+      if (
+        definitelyUndefinedAliases.has(edge.source) &&
+        !definitelyUndefinedAliases.has(edge.alias)
+      ) {
+        definitelyUndefinedAliases.add(edge.alias);
+        addedAlias = true;
+      }
+      if (possiblyUndefinedAliases.has(edge.source) && !possiblyUndefinedAliases.has(edge.alias)) {
+        possiblyUndefinedAliases.add(edge.alias);
+        addedAlias = true;
+      }
     }
+    for (const edge of propertyAliasEdges) {
+      if (
+        runtimeGlobalAliases.has(edge.sourceObject) &&
+        runtimeGlobalProperties.has(edge.propertyName) &&
+        !runtimeGlobalAliases.has(edge.alias)
+      ) {
+        runtimeGlobalAliases.add(edge.alias);
+        addedAlias = true;
+      }
+    }
+    for (const edge of defaultAliasEdges) {
+      if (!edge.activated && mayBeUndefined(edge.candidate)) {
+        edge.activated = true;
+        trackAlias(edge.alias, edge.fallback);
+        addedAlias = true;
+      }
+    }
+  }
+  if (dynamicGlobalDestructuringSources.some((source) => runtimeGlobalAliases.has(source))) {
+    loaders.push('dynamic-global-access');
+  }
+  if (dynamicCodeDestructuringSources.some((source) => runtimeGlobalAliases.has(source))) {
+    loaders.push('dynamic-code-execution');
   }
 
   const visit = (node: ts.Node): void => {
@@ -1618,6 +1961,139 @@ describe('HML read-only database audit contract', () => {
     expect(
       dynamicExecutionEscapes(
         "const root = process; const key = 'getBuiltinModule'; root[key]('vm')",
+      ),
+    ).toEqual(['dynamic-global-access']);
+    expect(
+      dynamicExecutionEscapes(
+        "const { process: p } = globalThis; const key = 'getBuiltinModule'; p[key]('vm')",
+      ),
+    ).toEqual(['dynamic-global-access']);
+    expect(
+      dynamicExecutionEscapes(
+        "const root = globalThis; const { process: p } = root; const key = 'getBuiltinModule'; p[key]('vm')",
+      ),
+    ).toEqual(['dynamic-global-access']);
+    expect(
+      dynamicExecutionEscapes(
+        "const { ['process']: p } = globalThis; const key = 'getBuiltinModule'; p[key]('vm')",
+      ),
+    ).toEqual(['dynamic-global-access']);
+    expect(
+      dynamicExecutionEscapes(
+        "const key = 'process'; const { [key]: p } = globalThis; const method = getMethod(); p[method]('node:vm')",
+      ),
+    ).toEqual(['dynamic-global-access']);
+    expect(
+      dynamicExecutionEscapes(
+        'const key = getProperty(); const { [key]: p } = globalThis.process; p(getModuleName())',
+      ),
+    ).toEqual(['dynamic-global-access']);
+    expect(
+      dynamicExecutionEscapes(
+        "const { ...g } = globalThis; const key = 'getBuiltinModule'; g.process[key]('node:vm')",
+      ),
+    ).toEqual(['dynamic-global-access']);
+    expect(
+      dynamicExecutionEscapes("const { ['Function']: F } = globalThis; F('return 1')()"),
+    ).toEqual(['dynamic-code-execution']);
+    expect(
+      dynamicExecutionEscapes(
+        "const [p] = [process]; const key = 'getBuiltinModule'; p[key]('vm')",
+      ),
+    ).toEqual(['dynamic-global-access']);
+    expect(
+      dynamicExecutionEscapes(
+        "const [p] = ([process] as NodeJS.Process[]); const key = 'getBuiltinModule'; p[key]('vm')",
+      ),
+    ).toEqual(['dynamic-global-access']);
+    expect(
+      dynamicExecutionEscapes(
+        "let p; [p] = [process]; const key = 'getBuiltinModule'; p[key]('vm')",
+      ),
+    ).toEqual(['dynamic-global-access']);
+    expect(
+      dynamicExecutionEscapes(
+        "let p; ({ process: p } = globalThis); const key = 'getBuiltinModule'; p[key]('vm')",
+      ),
+    ).toEqual(['dynamic-global-access']);
+    expect(
+      dynamicExecutionEscapes(
+        "let p; ({ process: p = undefined } = globalThis); const key = 'getBuiltinModule'; p[key]('node:vm')",
+      ),
+    ).toEqual(['dynamic-global-access']);
+    expect(
+      dynamicExecutionEscapes(
+        "const [p = process] = []; const key = 'getBuiltinModule'; p[key]('vm')",
+      ),
+    ).toEqual(['dynamic-global-access']);
+    expect(
+      dynamicExecutionEscapes(
+        "const [...xs] = [process]; const key = 'getBuiltinModule'; xs[0][key]('node:vm')",
+      ),
+    ).toEqual(['dynamic-global-access']);
+    expect(
+      dynamicExecutionEscapes(
+        "const [p = process] = [safeValue]; const key = 'getBuiltinModule'; p[key]('vm')",
+      ),
+    ).toEqual([]);
+    expect(
+      dynamicExecutionEscapes(
+        "const missing = undefined; const [p = process] = [missing]; const method = getMethod(); p[method]('node:vm')",
+      ),
+    ).toEqual(['dynamic-global-access']);
+    expect(
+      dynamicExecutionEscapes(
+        "let missing; const [p = process] = [missing]; const method = getMethod(); p[method]('node:vm')",
+      ),
+    ).toEqual(['dynamic-global-access']);
+    expect(
+      dynamicExecutionEscapes(
+        "function check(missing?: string) { const [p = process] = [missing]; const method = getMethod(); p[method]('node:vm'); }",
+      ),
+    ).toEqual(['dynamic-global-access']);
+    expect(
+      dynamicExecutionEscapes(
+        "function check(missing: string | undefined) { const [p = process] = [missing]; const method = getMethod(); p[method]('node:vm'); }",
+      ),
+    ).toEqual(['dynamic-global-access']);
+    expect(
+      dynamicExecutionEscapes(
+        "type Maybe<T> = T | undefined; type Optional<T> = Maybe<T>; function check(missing: Optional<string>) { const [p = process] = [missing]; const method = getMethod(); p[method]('node:vm'); }",
+      ),
+    ).toEqual(['dynamic-global-access']);
+    expect(
+      dynamicExecutionEscapes(
+        "function check(missing: Optional<string>) { const [p = process] = [missing]; const method = getMethod(); p[method]('node:vm'); } type Maybe<T> = T | undefined; type Optional<T> = Maybe<T>;",
+      ),
+    ).toEqual(['dynamic-global-access']);
+    expect(
+      dynamicExecutionEscapes(
+        "function check<T>(missing: T) { const [p = process] = [missing]; const method = getMethod(); p[method]('node:vm'); }",
+      ),
+    ).toEqual(['dynamic-global-access']);
+    expect(
+      dynamicExecutionEscapes(
+        "const [p = process] = [missing]; var missing; const method = getMethod(); p[method]('node:vm')",
+      ),
+    ).toEqual(['dynamic-global-access']);
+    expect(
+      dynamicExecutionEscapes(
+        "const values = [process]; const [...xs] = values; const method = getMethod(); xs[0][method]('node:vm')",
+      ),
+    ).toEqual(['dynamic-global-access']);
+    expect(
+      dynamicExecutionEscapes(
+        "const [...entries] = [process.env.DB_URL]; const key = getProperty(); entries[key]('x')",
+      ),
+    ).toEqual([]);
+    expect(
+      dynamicExecutionEscapes(
+        "const { process: p } = config; const key = 'getBuiltinModule'; p[key]('vm')",
+      ),
+    ).toEqual([]);
+    expect(
+      dynamicExecutionEscapes(
+        "const p = ((process) as NodeJS.Process)!; const key = 'getBuiltinModule'; p[key]('vm')",
       ),
     ).toEqual(['dynamic-global-access']);
     expect(

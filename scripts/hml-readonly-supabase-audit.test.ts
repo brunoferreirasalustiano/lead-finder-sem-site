@@ -99,7 +99,7 @@ function postgresImportBindings(source: string): string[] {
   return bindings;
 }
 
-function dynamicModuleLoaderEscapes(source: string): string[] {
+function dynamicExecutionEscapes(source: string): string[] {
   const sourceFile = ts.createSourceFile(
     'hml-readonly-supabase-audit.ts',
     source,
@@ -108,10 +108,77 @@ function dynamicModuleLoaderEscapes(source: string): string[] {
     ts.ScriptKind.TS,
   );
   const loaders: string[] = [];
+  const vmExecutionMethods = new Set(['runInContext', 'runInNewContext', 'runInThisContext']);
 
   const visit = (node: ts.Node): void => {
+    // This audit intentionally has one static database-driver import. Reject runtime loaders
+    // conservatively instead of trying to prove package identity through arbitrary aliases.
     if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
       loaders.push('dynamic-import');
+    }
+    if (
+      ts.isImportDeclaration(node) &&
+      ts.isStringLiteral(node.moduleSpecifier) &&
+      (node.moduleSpecifier.text === 'vm' || node.moduleSpecifier.text === 'node:vm')
+    ) {
+      loaders.push('node-vm');
+    }
+    if (ts.isIdentifier(node) && ['eval', 'Function', 'AsyncFunction'].includes(node.text)) {
+      loaders.push('dynamic-code-execution');
+    }
+    if (
+      ts.isCallExpression(node) &&
+      ts.isPropertyAccessExpression(node.expression) &&
+      node.expression.name.text === 'getBuiltinModule' &&
+      node.arguments.some(
+        (argument) =>
+          ts.isStringLiteral(argument) && (argument.text === 'vm' || argument.text === 'node:vm'),
+      )
+    ) {
+      loaders.push('node-vm');
+    }
+    if (
+      (ts.isPropertyAccessExpression(node) &&
+        (vmExecutionMethods.has(node.name.text) || node.name.text === 'constructor')) ||
+      (ts.isElementAccessExpression(node) &&
+        node.argumentExpression &&
+        ts.isStringLiteral(node.argumentExpression) &&
+        (vmExecutionMethods.has(node.argumentExpression.text) ||
+          node.argumentExpression.text === 'constructor'))
+    ) {
+      loaders.push(
+        vmExecutionMethods.has(
+          ts.isPropertyAccessExpression(node)
+            ? node.name.text
+            : (node.argumentExpression as ts.StringLiteral).text,
+        )
+          ? 'vm-execution'
+          : 'dynamic-code-execution',
+      );
+    }
+    if (
+      (ts.isCallExpression(node) || ts.isNewExpression(node)) &&
+      ts.isIdentifier(node.expression) &&
+      (node.expression.text === 'eval' || node.expression.text === 'Function')
+    ) {
+      loaders.push('dynamic-code-execution');
+    }
+    if (
+      (ts.isCallExpression(node) || ts.isNewExpression(node)) &&
+      ts.isPropertyAccessExpression(node.expression) &&
+      (node.expression.name.text === 'eval' || node.expression.name.text === 'Function')
+    ) {
+      loaders.push('dynamic-code-execution');
+    }
+    if (
+      (ts.isCallExpression(node) || ts.isNewExpression(node)) &&
+      ts.isElementAccessExpression(node.expression) &&
+      node.expression.argumentExpression &&
+      ts.isStringLiteral(node.expression.argumentExpression) &&
+      (node.expression.argumentExpression.text === 'eval' ||
+        node.expression.argumentExpression.text === 'Function')
+    ) {
+      loaders.push('dynamic-code-execution');
     }
     if (ts.isIdentifier(node) && node.text === 'require') {
       const parent = node.parent;
@@ -846,6 +913,10 @@ function sqlClientReturnEscapes(source: string): string[] {
       const client = containsClientIdentifier(node.expression);
       if (client) escapes.push(`return:${client}`);
     }
+    if (ts.isArrowFunction(node) && !ts.isBlock(node.body)) {
+      const client = containsClientIdentifier(node.body);
+      if (client) escapes.push(`arrow-return:${client}`);
+    }
     ts.forEachChild(node, visit);
   };
 
@@ -932,7 +1003,7 @@ function sqlFunctionsAreAllowlisted(query: string): boolean {
   const functionNames = [...query.matchAll(/\b([a-z_][a-z0-9_]*)\s*\(/gi)].map((match) =>
     (match[1] ?? '').toLowerCase(),
   );
-  const schemaQualifiedFunction = /\b[a-z_][a-z0-9_]*\.[a-z_][a-z0-9_]*\s*\(/i.test(query);
+  const schemaQualifiedFunction = /\b[a-z_][a-z0-9_]*\s*\.\s*[a-z_][a-z0-9_]*\s*\(/i.test(query);
 
   return !schemaQualifiedFunction && functionNames.every((name) => allowedSqlFunctions.has(name));
 }
@@ -1460,34 +1531,48 @@ describe('HML read-only database audit contract', () => {
     expect(statements.length).toBeGreaterThan(10);
     expect(new Set(statements.map((statement) => statement.tag))).toEqual(new Set(['connection']));
     expect(postgresImportBindings(source)).toEqual(['default:postgres']);
-    expect(dynamicModuleLoaderEscapes(source)).toEqual([]);
+    expect(dynamicExecutionEscapes(source)).toEqual([]);
     expect(
       postgresImportBindings('import postgres from "postgres"; import alternate from "postgres";'),
     ).toEqual(['default:postgres', 'default:alternate']);
     expect(postgresImportBindings('import * as pg from "postgres";')).toEqual(['namespace:pg']);
-    expect(dynamicModuleLoaderEscapes("await import('postgres');")).toEqual(['dynamic-import']);
-    expect(dynamicModuleLoaderEscapes("require('postgres');")).toEqual(['require']);
-    expect(dynamicModuleLoaderEscapes("module.require('postgres');")).toEqual(['module-require']);
+    expect(dynamicExecutionEscapes("await import('postgres');")).toEqual(['dynamic-import']);
+    expect(dynamicExecutionEscapes("require('postgres');")).toEqual(['require']);
+    expect(dynamicExecutionEscapes("module.require('postgres');")).toEqual(['module-require']);
+    expect(dynamicExecutionEscapes("eval('require')")).toEqual(['dynamic-code-execution']);
+    expect(dynamicExecutionEscapes("new Function('return require')()")).toEqual([
+      'dynamic-code-execution',
+    ]);
+    expect(dynamicExecutionEscapes("new AsyncFunction('return require')()")).toEqual([
+      'dynamic-code-execution',
+    ]);
+    expect(dynamicExecutionEscapes("(async () => 1).constructor('return require')()")).toEqual([
+      'dynamic-code-execution',
+    ]);
+    expect(dynamicExecutionEscapes("import { Script } from 'node:vm'; new Script('code')")).toEqual(
+      ['node-vm'],
+    );
+    expect(dynamicExecutionEscapes("process.getBuiltinModule('node:vm')")).toEqual(['node-vm']);
+    expect(dynamicExecutionEscapes("vm.runInNewContext('code')")).toEqual(['vm-execution']);
+    expect(dynamicExecutionEscapes("vm['runInThisContext']('code')")).toEqual(['vm-execution']);
     expect(
-      dynamicModuleLoaderEscapes("const load = createRequire(import.meta.url); load('postgres');"),
+      dynamicExecutionEscapes("const load = createRequire(import.meta.url); load('postgres');"),
     ).toEqual(['createRequire']);
     expect(
-      dynamicModuleLoaderEscapes(
+      dynamicExecutionEscapes(
         "const load = module.createRequire(import.meta.url); load('postgres');",
       ),
     ).toEqual(['createRequire']);
-    expect(dynamicModuleLoaderEscapes("const load = require; load('postgres');")).toEqual([
-      'require',
-    ]);
-    expect(dynamicModuleLoaderEscapes("const load = module.require; load('postgres');")).toEqual([
+    expect(dynamicExecutionEscapes("const load = require; load('postgres');")).toEqual(['require']);
+    expect(dynamicExecutionEscapes("const load = module.require; load('postgres');")).toEqual([
       'module-require',
     ]);
-    expect(
-      dynamicModuleLoaderEscapes("const { require: load } = module; load('postgres');"),
-    ).toEqual(['require']);
-    expect(dynamicModuleLoaderEscapes("const load = module['require']; load('postgres');")).toEqual(
-      ['module-require'],
-    );
+    expect(dynamicExecutionEscapes("const { require: load } = module; load('postgres');")).toEqual([
+      'require',
+    ]);
+    expect(dynamicExecutionEscapes("const load = module['require']; load('postgres');")).toEqual([
+      'module-require',
+    ]);
     expect(sqlClientAliases('const raw = sql;')).toEqual(['raw=sql']);
     expect(sqlClientAliases('let raw; raw = sql;')).toEqual(['raw=sql']);
     expect(sqlClientAliases('let raw; let chained; raw = sql; chained = raw;')).toEqual([
@@ -1618,6 +1703,16 @@ describe('HML read-only database audit contract', () => {
         "import postgres from 'postgres'; const sql = postgres(url); function getClient() { return sql; } const { unsafe: run } = getClient(); run(query);",
       ),
     ).toEqual(['return:sql']);
+    expect(
+      sqlClientReturnEscapes(
+        "import postgres from 'postgres'; const sql = postgres(url); const getClient = () => sql; const { unsafe: run } = getClient(); run(query);",
+      ),
+    ).toEqual(['arrow-return:sql']);
+    expect(
+      sqlClientReturnEscapes(
+        "import postgres from 'postgres'; const sql = postgres(url); const getClient = () => sql; const { unsafe: run } = getClient(); run(query);",
+      ),
+    ).toEqual(['arrow-return:sql']);
     expect(sqlClientPropertyAccesses("connection['unsafe']('SELECT 1')")).toEqual([
       'connection.unsafe',
     ]);
@@ -1630,6 +1725,8 @@ describe('HML read-only database audit contract', () => {
     expect(sqlFunctionsAreAllowlisted('SELECT current_database()')).toBe(true);
     expect(sqlFunctionsAreAllowlisted('SELECT dblink_exec()')).toBe(false);
     expect(sqlFunctionsAreAllowlisted('SELECT public.current_setting()')).toBe(false);
+    expect(sqlFunctionsAreAllowlisted('SELECT public . current_setting()')).toBe(false);
+    expect(sqlFunctionsAreAllowlisted('SELECT public .\n current_setting()')).toBe(false);
     expect(isSingleReadOnlyAuditStatement('SELECT 1')).toBe(true);
     expect(isSingleReadOnlyAuditStatement('SELECT 1; DELETE FROM public.schema_migrations')).toBe(
       false,

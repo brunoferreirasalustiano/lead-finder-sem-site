@@ -31,6 +31,10 @@ Dois runs anteriores, 35509714246 (2026-09-20 09:07 BRT) e 35886490177 (2026-09-
 
 Fontes: refs Git atualizadas; runs 47647465275, 47671067070 e 47689444110; issue #380; consulta Render do serviço/deploys; probes de readiness; logs, eventos e métricas Render consultados nesta auditoria; auditorias independentes nesta pasta. O último timeout sem evidência correlacionada não demonstra se a requisição chegou à aplicação. A resposta 200 intermediária prova somente aquela resposta, não disponibilidade sustentada nem SHA operacional.
 
+### Leitura técnica do readiness e cold start
+
+No SHA Render live `163b6aae`, `/health/ready` executa uma transação de readiness e de migration; o handler usa `statement_timeout=2500ms` e `Promise.race` de 3 s (`apps/api/src/app.ts`). A criação do pool da API usa `connectTimeoutSeconds=3` (`apps/api/src/index.ts`). Portanto, com processo e event loop atendendo normalmente, uma dependência DB lenta deveria produzir resposta fail-closed em poucos segundos; isso não explica sozinho o timeout cliente de 25 s. O serviço está no plano Render Free, cujo comportamento documentado é suspender após 15 minutos sem tráfego e levar cerca de um minuto para acordar na próxima requisição ([Render Free web services](https://render.com/docs/free)). Cold start/ingress são hipóteses compatíveis com 25 s, mas não foram provados para o probe específico: logs, eventos e métricas não forneceram correlação/request id. Não aumentar timeout nem repetir probes para mascarar isso.
+
 ## Findings prioritários
 
 - F-001/P1: três slots pararam antes de discovery por pin incompatível. PR #369 separa o SHA do artifact Render (`163b6aa`) do SHA atual da branch HML (`bec6b8a`); HEAD `c4ba642` valida o terminal e omite o mapa de rejeições do log. 39 testes focados, typecheck/lint PASS local; CI exato 6/6 PASS e smoke descartável PASS. Continua Draft, não mergeada nem implantada. O `main` ainda contém o gate antigo.

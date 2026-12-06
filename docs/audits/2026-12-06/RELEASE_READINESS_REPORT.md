@@ -10,6 +10,7 @@
 
 - Render HML service `lead-finder-api-hml` está configurado com auto-deploy desligado; deploy live observado `163b6aae13d749387c6834da100b1d149b7c01b6` (`dep-db4esnrtqb8s73f1t710`), branch configurada `hml/render-supabase-plan-b`.
 - Uma leitura anterior de `GET /health/ready` respondeu HTTP 200 com `status=ready`, sem SHA. O último GET desta auditoria expirou após 25 s (`TaskCanceledException`, sem HTTP/body); logs/eventos Render e métricas consultados não correlacionaram esse probe. Readiness sustentada, causa do timeout e SHA runtime permanecem NOT_PROVEN.
+- O serviço está no plano Free; o Render documenta suspensão após 15 minutos sem tráfego e wake-up de aproximadamente um minuto ([limites Free](https://render.com/docs/free)). No SHA live, readiness limita query/conexão a 2,5–3 s, então cold start/ingress é hipótese compatível com o timeout de 25 s, não causa provada.
 - Nenhuma variável, secret, migration, deploy, restart, provider ou envio foi alterado/executado nesta fase. Supabase hosted segue NOT_PROVEN.
 
 Correções F-005/F-006: branch `codex/hml-fail-closed-send-stop-20261206` HEAD `b70445ed`, três commits locais além do HML base `bec6b8a`. Build/typecheck/lint e testes Daily-6 81/81 PASS; migration/ACL integration PostgreSQL 16.16 local PASS após aplicar migrations duas vezes. Além disso, one-shot/process-job-failure do HML atual passou 9/9; esses arquivos não diferem do HML base. Sem PR, CI remoto, merge ou prova hosted para F-005/F-006; branch precisa reconciliar lineage com `main` antes de qualquer promoção.

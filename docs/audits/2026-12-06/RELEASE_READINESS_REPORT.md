@@ -6,6 +6,10 @@
 - #377 Draft, HEAD d7d3b78, base HML bec6b8a; CI 47656985784, 7/7 checks success; review independente ausente.
 - #378 Draft, HEAD 763e078, base main ceca464; CI 47665397474, 7 checks success e 1 skipped; review COMMENTED no SHA exato, não é aprovação, e target hosted NOT_PROVEN.
 
+## PR documental
+
+- #381 Draft, HEAD `6f6f697b73655367dcd4aa584594b620ae9368b0`, base main `ceca4649ce091c3bf0272b78faa296a8babd3102`; CI `47705946362` concluiu com sucesso (6/6 jobs). O workflow exercita build/testes e integração PostgreSQL descartável; não altera nem comprova runtime hospedado, scheduler ou autorização comercial.
+
 ## HML somente leitura
 
 - Render HML service `lead-finder-api-hml` está configurado com auto-deploy desligado; deploy live observado `163b6aae13d749387c6834da100b1d149b7c01b6` (`dep-db4esnrtqb8s73f1t710`), branch configurada `hml/render-supabase-plan-b`.

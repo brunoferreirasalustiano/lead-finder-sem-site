@@ -1,0 +1,48 @@
+name: HML read-only database state audit
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hml-readonly-database-state-audit
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: hml-discovery
+    timeout-minutes: 10
+    steps:
+      - name: Checkout exact workflow revision
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install locked workspace dependencies without scripts
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Audit HML database metadata in a read-only transaction
+        env:
+          HML_DATABASE_URL: ${{ secrets.HML_DATABASE_URL }}
+        run: ./node_modules/.bin/tsx scripts/hml-readonly-supabase-audit.ts
+
+      - name: Publish fixed scope and gate note
+        if: always()
+        run: |
+          {
+            echo 'The audit emits only sanitized registry/catalog/privilege status.'
+            echo 'A green run means only the audited migration metadata and collection_jobs contract passed; global role grants, backup, restore, API readiness, and outreach readiness are not proven.'
+            echo 'No HML database write, provider, discovery, enqueue, Gmail, WhatsApp, migration, or commercial send is run.'
+          } >> "$GITHUB_STEP_SUMMARY"

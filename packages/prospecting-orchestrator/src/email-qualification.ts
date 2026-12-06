@@ -106,10 +106,10 @@ const MAX_EMAIL_LENGTH = 254;
 const MAX_DOMAIN_LENGTH = 253;
 
 const technicalEmailInputSchema = z.object({
-  email: z.unknown(),
+  email: z.unknown().optional(),
   domainResolution: z.unknown().optional(),
-  publicBusinessProvenance: z.unknown(),
-  suppression: z.unknown(),
+  publicBusinessProvenance: z.unknown().optional(),
+  suppression: z.unknown().optional(),
 }).passthrough();
 
 const isOneOf = <T extends readonly string[]>(value: unknown, values: T): value is T[number] =>

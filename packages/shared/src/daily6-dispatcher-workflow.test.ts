@@ -68,7 +68,19 @@ describe('native Daily-6 scheduler authorization gate', () => {
       'EXPECTED_OPERATIONAL_SHA: 5dcd58f33d47768259e95e5c289e2e1a8a72697d',
     );
     expect(workflow).toContain('Campinas');
-    expect(workflow).toContain('.sent <= 2');
+    const runSlotStart = workflow.indexOf('- name: Run one authenticated native Daily-6 slot');
+    expect(runSlotStart).toBeGreaterThanOrEqual(0);
+    const runSlot = workflow.slice(runSlotStart);
+    const terminalValidation = workflow.indexOf(
+      '"$GITHUB_WORKSPACE/hml-worker/node_modules/.bin/tsx"',
+    );
+    const workerBuild = workflow.indexOf('- name: Build the bounded discovery worker');
+    const passMarker = workflow.indexOf("echo 'daily6_native_slot=PASS'");
+    expect(workerBuild).toBeGreaterThanOrEqual(0);
+    expect(terminalValidation).toBeGreaterThan(workerBuild);
+    expect(terminalValidation).toBeGreaterThanOrEqual(0);
+    expect(passMarker).toBeGreaterThan(terminalValidation);
+    expect(runSlot).not.toContain('or .batchStatus == "BLOCKED"');
     expect(workflow).not.toContain('backfill');
     expect(workflow).not.toContain('CATCH_UP');
   });

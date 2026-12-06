@@ -555,13 +555,10 @@ jobs:
             exit 1
           fi
           response="$(<"$response_file")"
-          printf '%s' "$response" | jq -e --arg date "$SLOT_DATE" --arg slot "$SLOT" \
-            '.batchId == ($date + "|" + $slot + "|campinas-sp|daily6-v1")
-             and .discoveryExecuted == true
-             and .discoveryTerminalStatus == "COMPLETED"
-             and (.batchStatus == "COMPLETED" or .batchStatus == "BLOCKED")
-             and (.sent >= 0 and .sent <= 2)
-             and (.providerCalls >= 0)' >/dev/null
+          expected_batch_id="${SLOT_DATE}|${SLOT}|campinas-sp|daily6-v1"
+          "$GITHUB_WORKSPACE/hml-worker/node_modules/.bin/tsx" \
+            "$GITHUB_WORKSPACE/scripts/daily6-terminal-result.ts" \
+            "$response_file" "$expected_batch_id"
           printf '%s' "$response" | jq -r '"DAILY6_REPORT=" + ({discovered,finalistsEvaluated,autoApproved,ready,providerCalls,sent,delivered,failed,ambiguous,stopReason,rejectionReasons,batchStatus,batchTerminalReason} | tojson)'
           echo 'daily6_native_slot=PASS'
 

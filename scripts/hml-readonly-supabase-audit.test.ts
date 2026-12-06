@@ -344,6 +344,7 @@ describe('HML read-only database audit contract', () => {
       can_delete: false,
       can_truncate: false,
       can_reference: false,
+      can_reference_any_column: false,
       can_trigger: false,
     };
 
@@ -351,6 +352,12 @@ describe('HML read-only database audit contract', () => {
     expect(
       collectionJobsRuntimePrivilegesMatchContract(
         { ...expectedPrivileges, can_reference: true },
+        true,
+      ),
+    ).toBe(false);
+    expect(
+      collectionJobsRuntimePrivilegesMatchContract(
+        { ...expectedPrivileges, can_reference_any_column: true },
         true,
       ),
     ).toBe(false);
@@ -442,6 +449,9 @@ describe('HML read-only database audit contract', () => {
     );
     expect(source).toContain(
       "has_table_privilege('lead_finder_discovery_runtime', 'public.collection_jobs', 'REFERENCES')",
+    );
+    expect(source).toContain(
+      "has_any_column_privilege('lead_finder_discovery_runtime', 'public.collection_jobs', 'REFERENCES')",
     );
     expect(source).toContain(
       "has_table_privilege('lead_finder_discovery_runtime', 'public.collection_jobs', 'TRIGGER')",

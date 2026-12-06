@@ -115,6 +115,7 @@ type CollectionJobsRuntimePrivileges = Readonly<{
   can_delete: boolean;
   can_truncate: boolean;
   can_reference: boolean;
+  can_reference_any_column: boolean;
   can_trigger: boolean;
 }>;
 type RuntimeRoleAttributes = Readonly<{
@@ -342,6 +343,7 @@ export function collectionJobsRuntimePrivilegesMatchContract(
     !privileges.can_delete &&
     !privileges.can_truncate &&
     !privileges.can_reference &&
+    !privileges.can_reference_any_column &&
     !privileges.can_trigger &&
     exactUpdateColumnAllowlist,
   );
@@ -686,6 +688,7 @@ async function collectAudit(connectionString: string): Promise<Record<string, un
               has_table_privilege('lead_finder_discovery_runtime', 'public.collection_jobs', 'DELETE') AS can_delete,
               has_table_privilege('lead_finder_discovery_runtime', 'public.collection_jobs', 'TRUNCATE') AS can_truncate,
               has_table_privilege('lead_finder_discovery_runtime', 'public.collection_jobs', 'REFERENCES') AS can_reference,
+              has_any_column_privilege('lead_finder_discovery_runtime', 'public.collection_jobs', 'REFERENCES') AS can_reference_any_column,
               has_table_privilege('lead_finder_discovery_runtime', 'public.collection_jobs', 'TRIGGER') AS can_trigger
           `
           )[0]
@@ -921,6 +924,7 @@ async function collectAudit(connectionString: string): Promise<Record<string, un
             collectionJobsDelete: Boolean(runtimePrivileges?.can_delete),
             collectionJobsTruncate: Boolean(runtimePrivileges?.can_truncate),
             collectionJobsReferences: Boolean(runtimePrivileges?.can_reference),
+            collectionJobsAnyColumnReferences: Boolean(runtimePrivileges?.can_reference_any_column),
             collectionJobsTrigger: Boolean(runtimePrivileges?.can_trigger),
             exactCollectionJobsUpdateColumnAllowlist: exactUpdateColumnAllowlist,
             rlsEnabled: Boolean(table?.rls_enabled),

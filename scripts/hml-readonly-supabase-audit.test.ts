@@ -144,6 +144,7 @@ function sqlClientAliases(source: string): string[] {
     ts.ScriptKind.TS,
   );
   const aliases: string[] = [];
+  const aliasEdges: Array<{ alias: string; source: string }> = [];
   const unwrap = (expression: ts.Expression): ts.Expression => {
     if (
       ts.isParenthesizedExpression(expression) ||
@@ -158,18 +159,79 @@ function sqlClientAliases(source: string): string[] {
   const visit = (node: ts.Node): void => {
     if (ts.isVariableDeclaration(node) && node.initializer) {
       const initializer = unwrap(node.initializer);
-      if (
-        ts.isIdentifier(initializer) &&
-        (initializer.text === 'connection' || initializer.text === 'sql')
-      ) {
-        aliases.push(`${node.name.getText(sourceFile)}=${initializer.text}`);
+      if (ts.isIdentifier(initializer)) {
+        aliasEdges.push({ alias: node.name.getText(sourceFile), source: initializer.text });
       }
+    }
+    if (
+      ts.isBinaryExpression(node) &&
+      node.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+      ts.isIdentifier(node.left) &&
+      ts.isIdentifier(unwrap(node.right))
+    ) {
+      aliasEdges.push({
+        alias: node.left.text,
+        source: (unwrap(node.right) as ts.Identifier).text,
+      });
     }
     ts.forEachChild(node, visit);
   };
 
   visit(sourceFile);
+
+  const clientNames = new Set(['connection', 'sql']);
+  let addedAlias = true;
+  while (addedAlias) {
+    addedAlias = false;
+    for (const edge of aliasEdges) {
+      if (clientNames.has(edge.source) && !clientNames.has(edge.alias)) {
+        clientNames.add(edge.alias);
+        aliases.push(`${edge.alias}=${edge.source}`);
+        addedAlias = true;
+      }
+    }
+  }
+
   return aliases;
+}
+
+function sqlClientCopies(source: string): string[] {
+  const sourceFile = ts.createSourceFile(
+    'hml-readonly-supabase-audit.ts',
+    source,
+    ts.ScriptTarget.Latest,
+    true,
+    ts.ScriptKind.TS,
+  );
+  const copies: string[] = [];
+  const rootIdentifier = (expression: ts.Expression): string | undefined => {
+    if (ts.isIdentifier(expression)) return expression.text;
+    if (ts.isPropertyAccessExpression(expression)) return rootIdentifier(expression.expression);
+    if (ts.isElementAccessExpression(expression)) return rootIdentifier(expression.expression);
+    return undefined;
+  };
+
+  const visit = (node: ts.Node): void => {
+    if (ts.isSpreadAssignment(node) || ts.isSpreadElement(node)) {
+      const root = rootIdentifier(node.expression);
+      if (root === 'connection' || root === 'sql') copies.push(`spread:${root}`);
+    }
+    if (
+      ts.isCallExpression(node) &&
+      ts.isPropertyAccessExpression(node.expression) &&
+      node.expression.name.text === 'assign' &&
+      node.arguments.some((argument) => {
+        const root = rootIdentifier(argument);
+        return root === 'connection' || root === 'sql';
+      })
+    ) {
+      copies.push('Object.assign');
+    }
+    ts.forEachChild(node, visit);
+  };
+
+  visit(sourceFile);
+  return copies;
 }
 
 function variableAssignmentForExpression(node: ts.Expression): string {
@@ -977,6 +1039,17 @@ describe('HML read-only database audit contract', () => {
     expect(statements.length).toBeGreaterThan(10);
     expect(new Set(statements.map((statement) => statement.tag))).toEqual(new Set(['connection']));
     expect(sqlClientAliases('const raw = sql;')).toEqual(['raw=sql']);
+    expect(sqlClientAliases('let raw; raw = sql;')).toEqual(['raw=sql']);
+    expect(sqlClientAliases('let raw; let chained; raw = sql; chained = raw;')).toEqual([
+      'raw=sql',
+      'chained=raw',
+    ]);
+    expect(sqlClientAliases('const { unsafe: run } = connection;')).toEqual([
+      '{ unsafe: run }=connection',
+    ]);
+    expect(sqlClientCopies('const clone = { ...sql };')).toEqual(['spread:sql']);
+    expect(sqlClientCopies('const clone = { ...connection };')).toEqual(['spread:connection']);
+    expect(sqlClientCopies('const clone = Object.assign({}, sql);')).toEqual(['Object.assign']);
     expect(
       postgresClientFactoryAssignments(
         'import postgres from "postgres"; const sql = postgres(url);',
@@ -1023,6 +1096,9 @@ describe('HML read-only database audit contract', () => {
         'import postgres from "postgres"; const client = postgres(url); const run = client[method]; run(query);',
       ),
     ).toEqual(['client[method]']);
+    expect(computedMethodAccesses('let raw; raw = sql; raw[method](query);')).toEqual([
+      'raw[method]',
+    ]);
     expect(sqlClientDestructuringAssignments('({ unsafe: run } = connection);')).toEqual([
       '{ unsafe: run }=connection',
     ]);
@@ -1063,6 +1139,7 @@ describe('HML read-only database audit contract', () => {
       ['connection.release', 'sql.end', 'sql.reserve'].sort(),
     );
     expect(sqlClientAliases(source)).toEqual([]);
+    expect(sqlClientCopies(source)).toEqual([]);
     expect(postgresClientFactoryAssignments(source)).toEqual(['sql=postgres']);
     expect(postgresFactoryAliases(source)).toEqual([]);
     expect(postgresReserveAssignments(source)).toEqual(['connection=sql.reserve']);

@@ -109,8 +109,48 @@ function dynamicExecutionEscapes(source: string): string[] {
   );
   const loaders: string[] = [];
   const vmExecutionMethods = new Set(['runInContext', 'runInNewContext', 'runInThisContext']);
+  const runtimeGlobalAliases = new Set(['globalThis', 'module', 'process']);
+  const aliasEdges: Array<{ alias: string; source: string }> = [];
   const staticPropertyName = (node: ts.Expression): string | undefined =>
-    ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node) ? node.text : undefined;
+    ts.isStringLiteral(node) ||
+    ts.isNoSubstitutionTemplateLiteral(node) ||
+    ts.isNumericLiteral(node)
+      ? node.text
+      : undefined;
+  const rootIdentifier = (expression: ts.Expression): string | undefined => {
+    if (ts.isIdentifier(expression)) return expression.text;
+    if (ts.isPropertyAccessExpression(expression) || ts.isElementAccessExpression(expression)) {
+      return rootIdentifier(expression.expression);
+    }
+    return undefined;
+  };
+
+  const collectAliases = (node: ts.Node): void => {
+    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer) {
+      const source = rootIdentifier(node.initializer);
+      if (source) aliasEdges.push({ alias: node.name.text, source });
+    }
+    if (
+      ts.isBinaryExpression(node) &&
+      node.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+      ts.isIdentifier(node.left)
+    ) {
+      const source = rootIdentifier(node.right);
+      if (source) aliasEdges.push({ alias: node.left.text, source });
+    }
+    ts.forEachChild(node, collectAliases);
+  };
+  collectAliases(sourceFile);
+  let addedAlias = true;
+  while (addedAlias) {
+    addedAlias = false;
+    for (const edge of aliasEdges) {
+      if (runtimeGlobalAliases.has(edge.source) && !runtimeGlobalAliases.has(edge.alias)) {
+        runtimeGlobalAliases.add(edge.alias);
+        addedAlias = true;
+      }
+    }
+  }
 
   const visit = (node: ts.Node): void => {
     // This audit intentionally has one static database-driver import. Reject runtime loaders
@@ -147,6 +187,14 @@ function dynamicExecutionEscapes(source: string): string[] {
     }
     if (ts.isIdentifier(node) && node.text === 'getBuiltinModule') {
       loaders.push('node-vm');
+    }
+    if (
+      ts.isElementAccessExpression(node) &&
+      node.argumentExpression &&
+      staticPropertyName(node.argumentExpression) === undefined &&
+      runtimeGlobalAliases.has(rootIdentifier(node.expression) ?? '')
+    ) {
+      loaders.push('dynamic-global-access');
     }
     if (
       (ts.isCallExpression(node) || ts.isNewExpression(node)) &&
@@ -911,6 +959,10 @@ function sqlClientReturnEscapes(source: string): string[] {
       const client = containsClientIdentifier(node.body);
       if (client) escapes.push(`arrow-return:${client}`);
     }
+    if (ts.isYieldExpression(node) && node.expression) {
+      const client = containsClientIdentifier(node.expression);
+      if (client) escapes.push(`yield:${client}`);
+    }
     ts.forEachChild(node, visit);
   };
 
@@ -1557,6 +1609,17 @@ describe('HML read-only database audit contract', () => {
     );
     expect(dynamicExecutionEscapes("process.getBuiltinModule('node:vm')")).toEqual(['node-vm']);
     expect(dynamicExecutionEscapes("process['getBuiltinModule']('node:vm')")).toEqual(['node-vm']);
+    expect(dynamicExecutionEscapes("process['get' + 'BuiltinModule']('node:vm')")).toEqual([
+      'dynamic-global-access',
+    ]);
+    expect(dynamicExecutionEscapes("const key = 'eval'; globalThis[key]('require')")).toEqual([
+      'dynamic-global-access',
+    ]);
+    expect(
+      dynamicExecutionEscapes(
+        "const root = process; const key = 'getBuiltinModule'; root[key]('vm')",
+      ),
+    ).toEqual(['dynamic-global-access']);
     expect(
       dynamicExecutionEscapes(
         "const load = process['getBuiltinModule']; const vm = load('node:vm');",
@@ -1725,6 +1788,11 @@ describe('HML read-only database audit contract', () => {
         "import postgres from 'postgres'; const sql = postgres(url); const getClient = () => sql; const { unsafe: run } = getClient(); run(query);",
       ),
     ).toEqual(['arrow-return:sql']);
+    expect(
+      sqlClientReturnEscapes(
+        "import postgres from 'postgres'; const sql = postgres(url); function* getClient() { yield sql; } const { unsafe: run } = getClient().next().value; run(query);",
+      ),
+    ).toEqual(['yield:sql']);
     expect(sqlClientPropertyAccesses("connection['unsafe']('SELECT 1')")).toEqual([
       'connection.unsafe',
     ]);

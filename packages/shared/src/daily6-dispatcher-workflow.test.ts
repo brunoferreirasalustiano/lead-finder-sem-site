@@ -228,7 +228,8 @@ describe('native Daily-6 scheduler authorization gate', () => {
     expect(summary).toBeGreaterThan(validation);
     expect(success).toBeGreaterThan(summary);
     expect(runSlot).toContain('autoApproved,targetReached,ready,providerCalls,sent,delivered');
-    expect(runSlot).toContain('ambiguous,replayed,stopReason,rejectionReasons');
+    expect(runSlot).toContain('ambiguous,replayed,stopReason,batchStatus,batchTerminalReason');
+    expect(runSlot).not.toContain('rejectionReasons');
     expect(runSlot).not.toContain('echo "$response"');
     expect(runSlot).not.toContain('cat "$response_file"');
   });

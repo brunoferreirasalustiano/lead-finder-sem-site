@@ -229,11 +229,11 @@ describe('native Daily-6 scheduler control plane', () => {
     );
   });
 
-  it('reports aggregate rejection reasons without exposing candidate data', () => {
+  it('reports only bounded aggregate fields without rejection reason maps or candidate data', () => {
     const runSlotStart = workflow.indexOf('- name: Run one authenticated native Daily-6 slot');
     expect(runSlotStart).toBeGreaterThanOrEqual(0);
     const runSlot = workflow.slice(runSlotStart);
-    expect(runSlot).toContain('rejectionReasons');
+    expect(runSlot).not.toContain('rejectionReasons');
     expect(runSlot).not.toContain('businessName');
     expect(runSlot).not.toContain('email');
     expect(runSlot).not.toContain('phone');

@@ -110,6 +110,15 @@ describe('Tavily adapter', () => {
       failureStage: 'SEARCH_RESPONSE', retryable: false,
     });
 
+    const missingResultUrl = new TavilyBusinessSearchProvider({
+      apiKey: 'test', timeoutMs: 50, maxQueries: 1,
+      fetchFn: vi.fn().mockResolvedValue(new Response(JSON.stringify({ results: [{ title: 'sanitized fixture' }] }), { status: 200 })),
+    });
+    await expect(missingResultUrl.search({ lead })).rejects.toMatchObject({
+      code: 'INVALID_SOURCE_RESPONSE', provider: 'TAVILY', reason: 'REQUIRED_FIELD_MISSING', httpStatus: 200,
+      failureStage: 'SEARCH_RESPONSE', retryable: false,
+    });
+
     for (const malformedResults of [null, { results: [null] }, { results: [{ url: 123 }] }]) {
       const malformedItem = new TavilyBusinessSearchProvider({
         apiKey: 'test', timeoutMs: 50, maxQueries: 1,
@@ -164,8 +173,25 @@ describe('Tavily adapter', () => {
       fetchFn: vi.fn().mockResolvedValue(bodyTimeoutResponse),
     });
     await expect(bodyTimeout.search({ lead })).rejects.toMatchObject({
-      code: 'SOURCE_TEMPORARILY_UNAVAILABLE', reason: 'TIMEOUT', failureStage: 'SEARCH_REQUEST', retryable: true,
+      code: 'SOURCE_TEMPORARILY_UNAVAILABLE', provider: 'TAVILY', reason: 'TIMEOUT', failureStage: 'SEARCH_RESPONSE', httpStatus: 200, retryable: true,
     });
+  });
+
+  it('retries a transient response-body read failure within the configured bound', async () => {
+    const firstResponse = new Response('', { status: 200 });
+    vi.spyOn(firstResponse, 'json').mockRejectedValueOnce(
+      Object.assign(new Error('private timeout details'), { name: 'AbortError' }),
+    );
+    const fetchFn = vi.fn()
+      .mockResolvedValueOnce(firstResponse)
+      .mockResolvedValueOnce(new Response(JSON.stringify({ results: [] }), { status: 200 }));
+    const provider = new TavilyBusinessSearchProvider({
+      apiKey: 'test', timeoutMs: 50, maxQueries: 1, maxRetries: 1,
+      fetchFn, sleepFn: () => Promise.resolve(),
+    });
+
+    await expect(provider.search({ lead })).resolves.toMatchObject({ resultCount: 0, queryCount: 1 });
+    expect(fetchFn).toHaveBeenCalledTimes(2);
   });
 
   it('bounds queries and classifies third-party-only results without an owned website', async () => {
@@ -463,6 +489,40 @@ describe('CNPJ.ws adapter and composite', () => {
       code: 'SOURCE_TEMPORARILY_UNAVAILABLE', provider: 'CNPJ_WS', reason: 'HTTP_STATUS_UNEXPECTED',
       failureStage: 'REGISTRY_REQUEST', httpStatus: 503, retryable: true,
     });
+
+    const bodyTimeoutResponse = new Response('', { status: 200 });
+    vi.spyOn(bodyTimeoutResponse, 'json').mockRejectedValue(
+      Object.assign(new Error('private response stream details'), { name: 'AbortError' }),
+    );
+    const bodyTimeout = new CnpjWsBusinessRegistryProvider({
+      timeoutMs: 50, maxRpm: 60, maxRetries: 0,
+      fetchFn: vi.fn().mockResolvedValue(bodyTimeoutResponse),
+      sleepFn: () => Promise.resolve(),
+    });
+    const bodyTimeoutFailure = await bodyTimeout.lookup('12345678000195').catch((error: unknown) => error);
+    expect(bodyTimeoutFailure).toMatchObject({
+      code: 'SOURCE_TEMPORARILY_UNAVAILABLE', provider: 'CNPJ_WS', reason: 'TIMEOUT',
+      failureStage: 'REGISTRY_RESPONSE', httpStatus: 200, retryable: true,
+    });
+    expect(bodyTimeoutFailure).toBeInstanceOf(EnrichmentError);
+    expect((bodyTimeoutFailure as Error).message).not.toContain('private response stream details');
+  });
+
+  it('retries a transient CNPJ.ws response-body read failure within the configured bound', async () => {
+    const firstResponse = new Response('', { status: 200 });
+    vi.spyOn(firstResponse, 'json').mockRejectedValueOnce(
+      Object.assign(new Error('private timeout details'), { name: 'AbortError' }),
+    );
+    const fetchFn = vi.fn()
+      .mockResolvedValueOnce(firstResponse)
+      .mockResolvedValueOnce(new Response(JSON.stringify(nestedCnpjWsFixture), { status: 200 }));
+    const provider = new CnpjWsBusinessRegistryProvider({
+      timeoutMs: 50, maxRpm: 60, maxRetries: 1, fetchFn,
+      sleepFn: () => Promise.resolve(), now: () => new Date('2026-08-10T00:00:00Z'),
+    });
+
+    await expect(provider.lookup('12345678000195')).resolves.toMatchObject({ cnpj: '12345678000195' });
+    expect(fetchFn).toHaveBeenCalledTimes(2);
   });
 
   it('composes confirmed registry, recent activity and no-site evidence', async () => {

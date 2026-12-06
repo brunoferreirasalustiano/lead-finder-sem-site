@@ -303,9 +303,14 @@ export class HttpBusinessEnrichmentProvider implements BusinessContactEnrichment
           try {
             payload = await response.json();
           } catch (error) {
-            if (!isJsonSyntaxError(error)) throw error;
             recordResult({ provider: 'ENRICHMENT_HTTP', outcome: 'FAILED' });
-            throw new EnrichmentError('Enrichment provider response is not valid JSON', 'INVALID_SOURCE_RESPONSE', undefined, 'ENRICHMENT_HTTP', { failureStage: 'ENRICHMENT_RESPONSE', failureReason: 'INVALID_JSON', httpStatus: response.status, retryable: false });
+            if (isJsonSyntaxError(error)) {
+              throw new EnrichmentError('Enrichment provider response is not valid JSON', 'INVALID_SOURCE_RESPONSE', undefined, 'ENRICHMENT_HTTP', { failureStage: 'ENRICHMENT_RESPONSE', failureReason: 'INVALID_JSON', httpStatus: response.status, retryable: false });
+            }
+            throw new EnrichmentError('Enrichment provider response body could not be read', 'SOURCE_TEMPORARILY_UNAVAILABLE', undefined, 'ENRICHMENT_HTTP', {
+              ...classifyTransportFailure(error, 'ENRICHMENT_RESPONSE'),
+              httpStatus: response.status,
+            });
           }
           const parsed = businessEnrichmentResultSchema.safeParse(payload);
           if (!parsed.success) {

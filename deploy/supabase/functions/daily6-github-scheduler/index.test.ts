@@ -114,6 +114,9 @@ describe('Daily-6 Supabase scheduler handler', () => {
       sideEffects: 0,
     });
     expect(fetchMock).toHaveBeenCalledTimes(4);
+    expect(fetchMock.mock.calls.some(([input]) => String(input).includes('/rpc/reap_'))).toBe(
+      false,
+    );
   });
 
   it('fails closed when GitHub returns an App identity that does not match configuration', async () => {
@@ -189,6 +192,7 @@ describe('Daily-6 Supabase scheduler handler', () => {
     env.DAILY6_HML_API_URL = 'https://example.com/';
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
+      if (url.includes('/rpc/reap_daily6_unclaimed_dispatches')) return Response.json(0);
       if (url.includes('on_conflict=request_identity')) return Response.json([{ id: 'claimed' }]);
       if (init?.method === 'PATCH') return Response.json([{ status: 'DISPATCH_REJECTED' }]);
       throw new Error(`UNEXPECTED_FETCH:${url}`);
@@ -202,7 +206,7 @@ describe('Daily-6 Supabase scheduler handler', () => {
       status: 'FAIL_CLOSED',
       errorClass: 'HML_CONFIGURATION_REJECTED',
     });
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
     expect(fetchMock.mock.calls.some(([input]) => String(input).includes('/dispatches'))).toBe(
       false,
     );
@@ -212,6 +216,7 @@ describe('Daily-6 Supabase scheduler handler', () => {
     env.DAILY6_HML_API_URL = 'https://example.com/';
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
+      if (url.includes('/rpc/reap_daily6_unclaimed_dispatches')) return Response.json(0);
       if (url.includes('on_conflict=request_identity')) return Response.json([{ id: 'claimed' }]);
       if (init?.method === 'PATCH') return Response.json([{ status: 'CLAIMED' }]);
       throw new Error(`UNEXPECTED_FETCH:${url}`);
@@ -230,6 +235,7 @@ describe('Daily-6 Supabase scheduler handler', () => {
   it('accepts the legitimate race where the workflow claims the ledger before the Edge PATCH', async () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
+      if (url.includes('/rpc/reap_daily6_unclaimed_dispatches')) return Response.json(0);
       if (url.includes('on_conflict=request_identity')) return Response.json([{ id: 'claimed' }]);
       if (url.includes('/health/live')) return new Response(null, { status: 200 });
       if (url.includes('/app/installations/')) {
@@ -254,6 +260,7 @@ describe('Daily-6 Supabase scheduler handler', () => {
   it('does not retry an ambiguous GitHub dispatch', async () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
+      if (url.includes('/rpc/reap_daily6_unclaimed_dispatches')) return Response.json(0);
       if (url.includes('on_conflict=request_identity')) return Response.json([{ id: 'claimed' }]);
       if (url.includes('/health/live')) return new Response(null, { status: 200 });
       if (url.includes('/app/installations/')) {
@@ -275,5 +282,61 @@ describe('Daily-6 Supabase scheduler handler', () => {
     expect(
       fetchMock.mock.calls.filter(([input]) => String(input).endsWith('/dispatches')),
     ).toHaveLength(1);
+  });
+
+  it('does not mutate the ledger outside the natural slot window', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+
+    const response = await handleSchedulerRequest(
+      request('POST'),
+      new Date('2026-08-28T23:30:00Z'),
+    );
+
+    expect(response.status).toBe(409);
+    await expect(response.json()).resolves.toEqual({
+      status: 'FAIL_CLOSED',
+      errorClass: 'OUTSIDE_NATURAL_SLOT_WINDOW',
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('does not create or dispatch a slot when stale-row reconciliation fails', async () => {
+    const fetchMock = vi.fn(async () =>
+      Response.json({ message: 'sanitized test failure' }, { status: 500 }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const response = await handleSchedulerRequest(request('POST'), now);
+
+    expect(response.status).toBe(503);
+    await expect(response.json()).resolves.toEqual({
+      status: 'FAIL_CLOSED',
+      errorClass: 'LEDGER_RECONCILIATION_FAILED',
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls.some(([input]) => String(input).includes('/dispatches'))).toBe(
+      false,
+    );
+  });
+
+  it('fails closed on an invalid reconciliation count without claiming or dispatching', async () => {
+    const fetchMock = vi.fn(async () => Response.json('2'));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const response = await handleSchedulerRequest(request('POST'), now);
+
+    expect(response.status).toBe(503);
+    await expect(response.json()).resolves.toEqual({
+      status: 'FAIL_CLOSED',
+      errorClass: 'LEDGER_RECONCILIATION_FAILED',
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls.some(([input]) => String(input).includes('on_conflict='))).toBe(
+      false,
+    );
+    expect(fetchMock.mock.calls.some(([input]) => String(input).endsWith('/dispatches'))).toBe(
+      false,
+    );
   });
 });

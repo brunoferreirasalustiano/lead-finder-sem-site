@@ -154,6 +154,27 @@ async function claimLedger(
   if (rows.length !== 1) throw new Error('LEDGER_IDENTITY_ALREADY_EXISTS');
 }
 
+async function reapExpiredUnclaimedDispatches(): Promise<number> {
+  const baseUrl = validatedSupabaseBaseUrl();
+  const serviceRoleKey = requiredEnv('SUPABASE_SERVICE_ROLE_KEY');
+  const response = await fetch(new URL('/rest/v1/rpc/reap_daily6_unclaimed_dispatches', baseUrl), {
+    method: 'POST',
+    headers: {
+      apikey: serviceRoleKey,
+      authorization: 'Bearer ' + serviceRoleKey,
+      'content-type': 'application/json',
+    },
+    body: '{}',
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!response.ok) throw new Error('LEDGER_REAPER_FAILED');
+  const count: unknown = await response.json();
+  if (typeof count !== 'number' || !Number.isSafeInteger(count) || count < 0) {
+    throw new Error('LEDGER_REAPER_INVALID_RESPONSE');
+  }
+  return count;
+}
+
 async function updateLedger(
   nonce: string,
   status: DispatchStatus,
@@ -283,6 +304,12 @@ async function preflight(now: Date): Promise<Response> {
 async function dispatch(now: Date): Promise<Response> {
   const slot = resolveNaturalSlot(now);
   if (!slot) return json(409, { status: 'FAIL_CLOSED', errorClass: 'OUTSIDE_NATURAL_SLOT_WINDOW' });
+
+  try {
+    await reapExpiredUnclaimedDispatches();
+  } catch {
+    return json(503, { status: 'FAIL_CLOSED', errorClass: 'LEDGER_RECONCILIATION_FAILED' });
+  }
 
   const correlationId = crypto.randomUUID();
   const nonce = crypto.randomUUID();

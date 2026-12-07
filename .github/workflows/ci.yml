@@ -257,6 +257,8 @@ jobs:
       - name: Run restore suppression reconciliation on PostgreSQL 16
         run: npm run test:restore-suppression
       - name: Run deterministic integration — first pass
+        env:
+          DAILY6_ORPHAN_REAPER_TEST_DATABASE: 'true'
         run: npm run test:integration
       - name: Verify discovery ACL upgrade and expired lease recovery twice
         run: |
@@ -351,6 +353,8 @@ jobs:
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f database/security/create_lead_finder_discovery_runtime_hml.sql
           npm run test:collection-source-diagnostics-acl
       - name: Verify narrow role and migration behavior on PostgreSQL 17
+        env:
+          DAILY6_ORPHAN_REAPER_TEST_DATABASE: 'true'
         run: |
           npm run test:narrow-contact-resolution
           npm run test:integration

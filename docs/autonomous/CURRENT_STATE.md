@@ -1,68 +1,102 @@
 # Lead Finder Brasil — Current Autonomous State
 
-Last reconciled: 2026-12-05T22:56Z.
+Last reconciled: 2026-12-07T16:59:54Z.
 
-## Current reconciliation — 2026-12-05
+## Current reconciliation — 2026-12-07
 
 This block is the authoritative current state. The sections below are a preserved historical snapshot from 2026-08-13 and must not be treated as current evidence.
 
 ```text
 REPO=brunoferreirasalustiano/lead-finder-sem-site
-MAIN_SHA=38c6fa35130597d156309c2a08b9dc379e811c27 (verified 2026-12-05T22:56Z)
+MAIN_SHA=59b1ba13202cf17a2646541e8f61350c0f96e07a (verified via origin/main and GitHub PR metadata on 2026-12-07)
 HML_BRANCH=hml/render-supabase-plan-b
-HML_BRANCH_HEAD=b719c686db0b616fa35c35d2f16e14d8a949da1c (verified 2026-12-05T22:56Z)
-HML_RENDERED_CODE_SHA=163b6aae13d749387c6834da100b1d149b7c01b6 (last observed; not rechecked at 22:56Z)
-SCHEDULER_EXPECTED_OPERATIONAL_SHA=5dcd58f33d47768259e95e5c289e2e1a8a72697d
-HML_SCHEDULER_PIN_MATCH=FAIL (pin does not match current HML branch head)
+HML_BRANCH_HEAD=00edee1bde1ba815ae32920ecf12732fe2a2b098 (verified by git ls-remote on 2026-12-07)
+MAIN_HML_MERGE_BASE=414684237f38b7e6d0131b37a50558db2cdcb6b7 (131 main-only / 372 HML-only commits; no merge/rebase performed)
+MAIN_MIGRATION_TIP=0028
+HML_MIGRATION_TIP=0075
+MIGRATION_LINEAGE=HML has scheduler migrations 0070-0075 and the Supabase Edge Function; main migration tip is 0028 and lacks those objects; 0076 is HML-lineage only and must not be ported/resequenced onto main without explicit schema reconciliation
+HML_RENDERED_CODE_SHA=163b6aae13d749387c6834da100b1d149b7c01b6 (reverified by Render deploy list at 2026-12-07T16:53Z)
+SCHEDULER_EXPECTED_OPERATIONAL_SHA=5dcd58f33d47768259e95e5c289e2e1a8a72697d (read from origin/main daily6-dispatcher.yml)
+HML_SCHEDULER_PIN_MATCH=FAIL
+HML_BRANCH_RENDER_SHA_MATCH=FAIL
 
 RENDER_SERVICE=lead-finder-api-hml
 RENDER_SERVICE_ID=srv-d9fbpp6rnols73bko9f0
-RENDER_WORKSPACE=Bruno's workspace (tea-d72o44oule4c73cut1l0)
-RENDER_PLAN=free
-RENDER_AUTO_DEPLOY=off
-RENDER_LIVE_SHA=163b6aae13d749387c6834da100b1d149b7c01b6 (last observed; not rechecked at 22:56Z)
-RENDER_DEPLOY_ID=dep-db4esnrtqb8s73f1t710 (last observed)
-RENDER_HEALTH=HTTP_000 (one read-only GET /health timed out after 20s; last observed)
-RENDER_READINESS=PASS (one read-only GET /health/ready returned 200 immediately after that timeout; last observed)
-RENDER_COLD_START_ROOT_CAUSE=NOT_PROVEN (no correlated event/log evidence)
+RENDER_WORKSPACE=Bruno's workspace (tea-d72o44oule4c73cut1l0; user-approved read-only)
+RENDER_PLAN=free; REGION=virginia; SUSPENDED=false
+RENDER_AUTO_DEPLOY=off; HEALTH_CHECK_PATH=/health/ready
+RENDER_DEPLOY_ID=dep-db4esnrtqb8s73f1t710 (status=live; exact commit 163b6aae; rechecked at 2026-12-07T16:53Z)
+RENDER_HEALTH=HTTP_200 (separate GET /health returned 200 in 408ms at 2026-12-07T16:59Z)
+RENDER_READINESS=NOT_PROVEN (one GET returned no HTTP status after 20.135s; current availability/readiness is not established)
+RENDER_READINESS_PROBE=2026-12-07T16:57Z; HTTP_STATUS=0; elapsed=20135ms; error class captured as REQUEST_FAILED_OR_TIMEOUT; no retry
+RENDER_HEALTH_PROBE=GET /health once; HTTP 200; 408ms; no response body logged
+RENDER_READINESS_HANDLER=DB transaction + getReadiness + migration checks; 2500ms statement_timeout and 3000ms handler race; errors return 503 DATABASE_UNAVAILABLE (source at Render SHA 163b6aae)
+RENDER_READINESS_CORRELATED_LOGS=NONE_FOUND for 2026-12-07T16:56:45Z..17:00:30Z in filtered request logs, error/warn app logs, and service events; request logs also omitted the later known-200 /health request, so this log query cannot distinguish non-arrival from logging/filter gaps
+RENDER_COLD_START_ROOT_CAUSE=NOT_PROVEN; /health 200 after readiness HTTP 000 shows liveness path became responsive, but does not distinguish cold start/routing from event-loop or logging gaps; ordinary slow SQL alone should hit the handler's 3s fail-closed response if the handler runs
 
-PR_370=MERGED
-PR_370_HEAD=ecc4286a8541f896b2f3ee741eeee10c4036963a
-PR_370_MERGE_SHA=258ea72215ac6d27993875aee2bff8fa06a24a78
-PR_370_EXACT_HEAD_CI_RUN=47575696243
-PR_370_POSTMERGE_CI_RUN=47576214442
-PR_370_POSTMERGE_CI=PASS
-PR_370_INDEPENDENT_REVIEW=PASS_NO_VALID_P0_P1_P2
-PR_371=MERGED
-PR_371_PRE_SYNC_HEAD=17116f7c51fbf49c0be74a36f5b17c1f8328d976
-PR_371_SYNC_HEAD=44fca9d1736dc091c9c3cc1cb92fb30e3eb58b1b
-PR_371_SYNC_CI_RUN=47577127300 (PASS on code sync SHA 44fca9d)
-PR_371_SYNC_DEPLOYMENT_SMOKE_RUN=47577127408 (PASS on code sync SHA 44fca9d)
-PR_371_READY_HEAD=a3abd87947972de4be2a258096ad5036bf9ab115
-PR_371_MERGE_SHA=b719c686db0b616fa35c35d2f16e14d8a949da1c
-PR_371_READY_HEAD_CI_RUN=47577942954 (PASS; seven jobs)
-PR_371_DEPLOYMENT_SMOKE_RUN=47577942907 (PASS)
-PR_371_POSTMERGE_CI_RUN=47578496650 (PASS; six jobs succeeded, multiarch skipped on push)
-PR_371_LOCAL_VALIDATION=TYPECHECK_PASS_LINT_PASS_FOCUSED_TESTS_8_PASS_1_WINDOWS_FIXTURE_SKIPPED
-PR_371_INDEPENDENT_REVIEW=PASS_NO_VALID_P0_P1_P2_ON_SYNCHRONIZED_DIFF
-PR_WORKFLOW_OVERLAP=both touched PostgreSQL integration setup in ci.yml; PR_371 was synced to merged HML base and validated before this state-document commit
+PR_369=OPEN_DRAFT
+PR_369_HEAD=e83d173309324eb76a0951ae203c7d6bb01ac70f
+PR_369_EXACT_HEAD_CI_RUN=47858684455 (PASS; six jobs)
+PR_369_EXACT_HEAD_DEPLOYMENT_SMOKE=47858684479 (success; smoke is not HML runtime proof)
+PR_369_CODE_REVIEW=automated exact-head review completed with no major findings
+PR_369_SECURITY_REVIEW=pending after request at 2026-12-07T16:12:12Z
+PR_369_REVIEW_RESIDUAL=one outdated unresolved P2 thread about pending-run replacement; current diff uses a separate diagnostic concurrency group; finite dispatcher capacity remains
+LATEST_NATURAL_SLOT_RUN=47816777319 (2026-12-07 09:07 BRT; FAILED at stale operational SHA pin before readiness/discovery/provider/Gmail; no commercial side effect observed)
+ISSUE_365=OPEN_ADMINISTRATIVELY; bounded-worker failure propagation is present in the HML Render SHA 163b6aae; PR #366 merge 11c9c47 is an ancestor of 163b6aae; exact one-shot tests assert persisted source failure -> nonzero outcome and no second claim; post-fix discovery runtime reproduction NOT_RUN
+PR_368=MERGED_HML; merge SHA 163b6aae; current Render commit; sanitized source-failure classifications are present, but a new hosted provider call was not used to reproduce the historical failure
+PR_377=MERGED_HML_BRANCH_ONLY; merge SHA 00edee1; not included in current Render SHA 163b6aae; classifies response-body transport failures without relaxing schema validation; exact historical INVALID_SOURCE_RESPONSE provider/stage/root cause remains NOT_PROVEN
+INVALID_SOURCE_RESPONSE_ROOT_CAUSE=NOT_PROVEN; no hosted provider call or raw body inspection was performed; telemetry is allowlisted and PII-safe
+PR_369_BLOCKED_STATUS=FIXED_IN_OPEN_DRAFT_HEAD; helper accepts only batchStatus COMPLETED and has a regression rejecting BLOCKED; completed NO_ELIGIBLE_CANDIDATES with sent=0 is a valid safe terminal execution, not proof of a real send
+PR_369_NO_SEND_MARKER=NOT_EXPLICIT; sanitized DAILY6_REPORT includes sent and stopReason, so sent=0 is visible; generic PASS denotes valid terminal execution only, never proof that an email was sent
+PR_382=OPEN_DRAFT
+PR_382_HEAD=e6d0eaccb234a9e756e2d40ffadabcfda5db89d7
+PR_382_EXACT_HEAD_CI_RUN=47851190794 (PASS; six jobs success; integration completed two isolated passes)
+PR_382_PREVIOUS_HEAD_CI_RUN=47783887708 (success on 721f4e4a765f80e0a9464b14b12c9b4dedf4a061)
+PR_382_CALLERS=none found in origin/main or origin/hml/render-supabase-plan-b beyond source/tests
+PR_382_REVIEW_FINDING=addressed at e6d0eac: quality evidence remains weighted; prior-contact/suppression remain hard blocks; comment 7486125333 clarified by follow-up 7486452569
+PR_382_REVIEW=automated Codex review completed on exact HEAD e6d0eac with no major findings (comment 7486496867)
+PR_382_FORMAL_REVIEW=no formal approval submitted; author cannot self-approve; automated exact-head Codex review found no major issues; PR remains Draft
+OPEN_FUNCTIONAL_PR_COUNT=2
+FUNCTIONAL_PR_CAP=2
+PR_CAPACITY=FULL; no third functional PR opened/pushed
 
-MIGRATION_0075=IN_HML_BRANCH_SOURCE_NOT_APPLIED_OR_HOST_VERIFIED
-HOSTED_SUPABASE_MIGRATION_REGISTRY=NOT_RECHECKED (Supabase connector/access unavailable in this sequence)
-BACKUP_RESTORE_GATE=NOT_PROVEN
-HISTORICAL_INVALID_SOURCE_RESPONSE_ROOT_CAUSE=NOT_PROVEN
-HML_DEPLOY=NOT_RUN
-SCHEDULER_PIN_UPDATE=NOT_RUN
-DAILY6_OPERATIONAL_AUTH_EXPIRY=EXPIRED (last verified expiry 2026-09-25T17:22:29Z)
+LOCAL_BRANCH=codex/daily6-accepted-reaper-20261207
+LOCAL_BASE_HML_SHA=00edee1bde1ba815ae32920ecf12732fe2a2b098
+LOCAL_PATCH=uncommitted; not pushed; no PR or CI run for this patch
+PATCH_SCOPE=migration 0076 + Supabase Edge pre-dispatch reaper + tests/CI opt-ins
+MIGRATION_0076=PREVIOUS_REVISION_APPLIED_TWICE_TO_DISPOSABLE_LOCAL_POSTGRES; CURRENT_CLAIM_DEADLINE_REVISION_NOT_REPLAYED
+HOSTED_SUPABASE_MIGRATION_REGISTRY=NOT_RECHECKED (no Supabase connector exposed)
+HOSTED_MIGRATION_0076=NOT_APPLIED
+INDEPENDENT_REVIEW=PASS_NO_VALID_P0_P1; residual P2 reconciliation may wait until the next natural scheduler invocation
+NODE_LOCAL=v24.18.0 (repository CI is Node 22; exact CI not run for this local patch)
+LOCAL_VALIDATION_PREVIOUSLY_RECORDED=BUILD_PASS;TYPECHECK_PASS;LINT_PASS;PRETTIER_TS_JSON_PASS;DIFF_CHECK_PASS;FULL_TESTS_5148_PASS_8_SKIPPED
+LOCAL_VALIDATION_THIS_TURN=BUILD_PASS;TYPECHECK_PASS;LINT_PASS;PRETTIER_TS_JSON_PASS;DIFF_CHECK_PASS;FULL_VITEST_5148_PASS_8_SKIPPED;FOCUSED_TESTS_21_PASS
+LOCAL_VALIDATION_AFTER_DEADLINE_CONTRACT_ASSERTION=FOCUSED_REAPER_AND_EDGE_SCHEDULER_17_PASS;TYPECHECK_PASS;LINT_PASS;DIFF_CHECK_PASS;PRETTIER_TEST_PASS
+LOCAL_VALIDATION_FINAL_RECHECK=FULL_VITEST_5148_PASS_8_SKIPPED;COVERAGE_93.11_STMT_90.40_BRANCH_94.07_FUNC_96.54_LINES;TYPECHECK_PASS;LINT_PASS;BUILD_PASS;NPM_AUDIT_0_VULNERABILITIES;DIFF_CHECK_PASS
+LOCAL_VALIDATION_AFTER_CLAIMED_ORPHAN_FIX=FULL_VITEST_5148_PASS_8_SKIPPED;FOCUSED_REAPER_EDGE_21_PASS;COVERAGE_93.11_STMT_90.40_BRANCH_94.07_FUNC_96.54_LINES;TYPECHECK_PASS;LINT_PASS;BUILD_PASS;PRETTIER_PASS;NPM_AUDIT_0_VULNERABILITIES;DIFF_CHECK_PASS;POSTGRES_INTEGRATION_NOT_RUN;CI_NOT_RUN
+LOCAL_PATCH_UPDATE=0076 terminalizes expired CLAIMED with DISPATCH_OUTCOME_NOT_RECORDED_BY_DEADLINE and expired DISPATCH_ACCEPTED with WORKFLOW_CLAIM_NOT_OBSERVED_BY_DEADLINE; claim RPC now rejects post-deadline claims and request_identity/scheduled_at date or slot mismatch; no retry or re-dispatch
+CLAIM_DEADLINE_CONTRACT=matches Supabase Edge localDeadline 13:00:00/15:00:00/20:00:00 using an exclusive next-second DB boundary; current code still requires exact PostgreSQL integration validation
+FINAL_PATCH_REVIEW=manual source review found no P0/P1; prior independent review found a P2 DB claim-deadline gap, now addressed locally; final exact diff has not received independent review
+LOCAL_COVERAGE=STATEMENTS_93.11%;BRANCHES_90.40%;FUNCTIONS_94.07%;LINES_96.54%
+LOCAL_POSTGRES_INTEGRATION_PREVIOUSLY_RECORDED=2_PASS (PostgreSQL 17.10, isolated local port 55439; before claim-deadline hardening; not evidence for current migration revision)
+LOCAL_POSTGRES_INTEGRATION_THIS_TURN=NOT_RUN (DATABASE_URL absent; Docker/psql/pg_isready unavailable)
+TEMP_POSTGRES_SERVER=STOPPED; disposable data directory retained after environment blocked recursive cleanup
+DEPENDENCY_AUDIT=PASS_0_VULNERABILITIES
+LOCAL_VALIDATION_AFTER_CLAIM_DEADLINE_HARDENING=FULL_VITEST_5149_PASS_8_SKIPPED;FOCUSED_REAPER_EDGE_22_PASS;TYPECHECK_PASS;LINT_PASS;BUILD_PASS;NPM_AUDIT_0_VULNERABILITIES;PRETTIER_TS_PASS;SQL_FORMATTER_UNAVAILABLE;DIFF_CHECK_PASS
+POSTGRES_INTEGRATION_CURRENT_EXACT_PATCH=NOT_RUN (DATABASE_URL absent)
+PATCH_CI=NOT_RUN (no push/PR; current functional PR cap is full)
+
 CURRENT_SEQUENCE_PROVIDER_CALLS=0
 CURRENT_SEQUENCE_GMAIL_CALLS=0
 CURRENT_SEQUENCE_REAL_EMAILS_SENT=0
 WHATSAPP_AUTOMATION=false
-
-SCHEDULER_STATE=GitHub schedule disabled; Supabase scheduler flag/settings/cron last reported active, not revalidated at 22:56Z
-NEXT_GATE=obtain authorized read-only Supabase evidence for migration registry, exact backup identity, restore rehearsal, runtime grants/RLS, and rollback path; keep migration 0075 and Render deployment blocked until G4/G5 pass; then update scheduler pin only after exact HML deployment is verified
+DAILY6_AUTH=NOT_RECHECKED; last known expiry 2026-09-25T17:22:29Z
+SCHEDULER_STATE=GitHub schedule disabled; Supabase scheduler state not rechecked in this sequence
+HML_DEPLOY=NOT_RUN
+SCHEDULER_PIN_UPDATE=NOT_RUN
 REAL_OUTREACH=BLOCKED
 DAILY6_READY=NOT_PROVEN
+NEXT_GATE=complete exact-HEAD security review and disposition of PR 369; then free a functional PR slot and review the local 0076 patch against the HML-only migration lineage; keep hosted migration/deploy/auth/send disabled until PostgreSQL CI, backup/restore, ACL, pin, and runtime gates pass
 ```
 
 ## Historical snapshot — 2026-08-13

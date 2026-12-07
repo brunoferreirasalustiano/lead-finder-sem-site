@@ -38,6 +38,7 @@ describe('Daily-6 Supabase Edge Function contract', () => {
     expect(edge).toContain("ledgerAccess: 'PASS'");
     expect(edge).toContain("hmlConfiguration: 'PASS'");
     expect(edge).toContain('daily6_scheduler_dispatches?select=id&limit=0');
+    expect(edge).toContain('/rest/v1/rpc/reap_daily6_unclaimed_dispatches');
     expect(edge).toContain('sideEffects: 0');
     expect(edge).not.toContain('console.');
     expect(edge).not.toContain('Authorization header');

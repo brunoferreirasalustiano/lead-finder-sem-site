@@ -255,9 +255,18 @@ jobs:
               'lead_finder_discovery_runtime'
             ] LOOP
               IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = role_name) THEN
-                EXECUTE format('CREATE ROLE %I NOLOGIN', role_name);
+                IF role_name = 'service_role' THEN
+                  EXECUTE format('CREATE ROLE %I NOLOGIN BYPASSRLS', role_name);
+                ELSE
+                  EXECUTE format('CREATE ROLE %I NOLOGIN', role_name);
+                END IF;
               END IF;
             END LOOP;
+            IF NOT EXISTS (
+              SELECT 1 FROM pg_roles WHERE rolname = 'service_role' AND rolbypassrls
+            ) THEN
+              RAISE EXCEPTION 'integration service_role must match Supabase BYPASSRLS semantics';
+            END IF;
           END
           $roles$;
           CREATE SCHEMA lead_finder_internal;

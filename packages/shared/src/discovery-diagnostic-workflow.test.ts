@@ -2,7 +2,20 @@ import { spawnSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { describe, expect, it } from 'vitest';
 
-const workflow = (await readFile(new URL('../../../.github/workflows/discovery-diagnostic.yml', import.meta.url), 'utf8')).replace(/\r\n/gu, '\n');
+const workflow = (
+  await readFile(
+    new URL('../../../.github/workflows/discovery-diagnostic.yml', import.meta.url),
+    'utf8',
+  )
+).replace(/\r\n/gu, '\n');
+const boundedReadOnlyPsql = await readFile(
+  new URL('../../../scripts/bounded-readonly-psql.sh', import.meta.url),
+  'utf8',
+);
+const admissionGuard = await readFile(
+  new URL('./daily6-diagnostic-admission.ts', import.meta.url),
+  'utf8',
+);
 
 const step = (name: string): string => {
   const start = workflow.indexOf(`      - name: ${name}`);
@@ -13,7 +26,9 @@ const step = (name: string): string => {
 
 describe('discovery diagnostic workflow contract', () => {
   it('limits secret-bearing dispatches to main and the first workflow attempt', () => {
-    expect(workflow).toContain("if: ${{ github.ref == 'refs/heads/main' && github.run_attempt == 1 && github.actor == 'brunoferreirasalustiano' }}");
+    expect(workflow).toContain(
+      "if: ${{ github.ref == 'refs/heads/main' && github.run_attempt == 1 && github.actor == 'brunoferreirasalustiano' }}",
+    );
     expect(workflow).toContain('test "$GITHUB_REF" = \'refs/heads/main\'');
     expect(workflow).toContain('test "${GITHUB_RUN_ATTEMPT:-1}" = \'1\'');
     expect(workflow).toContain('test "$GITHUB_ACTOR" = \'brunoferreirasalustiano\'');
@@ -27,9 +42,11 @@ describe('discovery diagnostic workflow contract', () => {
     expect(stepsStart).toBeGreaterThan(jobEnvStart);
     expect(jobEnv).not.toContain('secrets.');
 
-    expect(step('Validate trusted dispatch ref and HML targets before any credentialed call')).toContain(
-      'DATABASE_URL: ${{ secrets.HML_DATABASE_URL }}',
-    );
+    expect(
+      step('Validate trusted dispatch ref and HML targets before any credentialed call'),
+    ).toContain('DATABASE_URL: ${{ secrets.HML_DATABASE_URL }}');
+    expect(step('Checkout control-plane safety guards')).toContain('ref: ${{ github.sha }}');
+    expect(step('Checkout control-plane safety guards')).toContain('path: control-plane');
     expect(step('Verify exact SHA and non-commercial boundary')).not.toContain('secrets.');
     expect(step('Checkout exact deployed SHA')).not.toContain('secrets.');
     expect(step('Verify hosted readiness and diagnostic preflight')).toContain(
@@ -59,10 +76,12 @@ describe('discovery diagnostic workflow contract', () => {
   });
 
   it('validates the allowlisted HML API host and database project before credential use', () => {
-    const guardStart = workflow.indexOf('- name: Validate trusted dispatch ref and HML targets before any credentialed call');
+    const guardStart = workflow.indexOf(
+      '- name: Validate trusted dispatch ref and HML targets before any credentialed call',
+    );
     const checkout = workflow.indexOf('- name: Checkout exact deployed SHA');
     const firstBearer = workflow.indexOf('Authorization: Bearer $HML_COLLECTION_TOKEN');
-    const firstDatabaseConnection = workflow.indexOf('psql "$DATABASE_URL"');
+    const firstDatabaseConnection = workflow.indexOf('bounded-readonly-psql.sh');
     expect(guardStart).toBeGreaterThanOrEqual(0);
     expect(checkout).toBeGreaterThan(guardStart);
     expect(firstBearer).toBeGreaterThan(guardStart);
@@ -120,18 +139,21 @@ describe('discovery diagnostic workflow contract', () => {
     expect(workflow).toContain('workflow_dispatch:');
     expect(workflow).not.toContain('schedule:');
     expect(workflow).toContain('permissions:\n  contents: read');
-    expect(workflow).toContain('group: daily6-dispatcher');
+    expect(workflow).toContain('group: daily6-discovery-diagnostic');
     expect(workflow).toContain('ref: ${{ inputs.expected_sha }}');
     expect(workflow).toContain('REQUEST_MODE=DIAGNOSTIC');
     expect(workflow).toContain('COMMERCIAL_SLOT=NONE');
     expect(workflow).toContain('WORKER_MODE: oneshot');
-    expect(workflow).toContain('MAX_JOBS_PER_RUN: \'1\'');
-    expect(workflow).toContain('REAL_SEND_ENABLED: \'false\'');
-    expect(workflow).toContain('REAL_PROVIDERS_ENABLED: \'false\'');
+    expect(workflow).toContain("MAX_JOBS_PER_RUN: '1'");
+    expect(workflow).toContain("REAL_SEND_ENABLED: 'false'");
+    expect(workflow).toContain("REAL_PROVIDERS_ENABLED: 'false'");
     expect(workflow).toContain('DAILY6_QUOTA_CONSUMED=0');
     expect(workflow).toContain('REAL_EMAIL_PROVIDER_CALLS=0');
     expect(workflow).toContain('WHATSAPP_SENT=0');
-    expect(workflow).toContain('Verify zero commercial effects on every exit path\n        if: ${{ always() }}');
+    expect(workflow).toContain(
+      "Verify zero commercial effects on every exit path\n        if: ${{ always() && steps.baseline.outcome == 'success' }}",
+    );
+    expect(workflow).toContain('COMMERCIAL_SIDE_EFFECT_AUDIT=NOT_VERIFIED_BASELINE_UNAVAILABLE');
     expect(workflow).toContain('test -n "${COMMERCIAL_BASELINE:-}"');
     expect(workflow).toContain('COMMERCIAL_SIDE_EFFECTS=0');
     expect(workflow).toContain('id: identity');
@@ -145,7 +167,7 @@ describe('discovery diagnostic workflow contract', () => {
     expect(workflow).toContain('DIAGNOSTIC_COLLECTION_STATE=UNKNOWN');
     expect(workflow).not.toContain('echo "$row"');
     expect(workflow).toContain('.hostedCommitSha == $expected_sha');
-    expect(workflow).toContain("parseWorkerConfig(process.env)");
+    expect(workflow).toContain('parseWorkerConfig(process.env)');
     expect(workflow).toContain("database_user\" != 'lead_finder_discovery_runtime'");
     expect(workflow).toContain('database/security/check_discovery_worker_capabilities.sql');
     expect(workflow).toContain('DISCOVERY_DATABASE_CAPABILITIES=PASS');
@@ -158,26 +180,56 @@ describe('discovery diagnostic workflow contract', () => {
     expect(workflow).toContain('DIAGNOSTIC_ENQUEUE_RECONCILED=PASS');
     expect(workflow).toContain('DIAGNOSTIC_ENQUEUE_FAILURE_CLASS=UNCOMMITTED_OR_UNKNOWN');
     expect(workflow.match(/-X POST "\$HML_API_URL\/collect"/gu)).toHaveLength(1);
-    expect(workflow).toContain("printf '%s\\n' \"select status from public.collection_jobs where request_identity = :'request_identity';\"");
-    expect(workflow).toContain("printf '%s\\n' \"select request_mode,status,coalesce(error,'NONE') from public.collection_jobs where request_identity = :'request_identity';\"");
+    expect(workflow).toContain(
+      "printf '%s\\n' \"select status from public.collection_jobs where request_identity = :'request_identity';\"",
+    );
+    expect(workflow).toContain(
+      "printf '%s\\n' \"select request_mode,status,coalesce(error,'NONE') from public.collection_jobs where request_identity = :'request_identity';\"",
+    );
     expect(workflow).toContain('timeout --kill-after=30s 15m node apps/worker/dist/index.js');
+    expect(workflow).toContain('Protect natural Daily-6 windows before diagnostic work');
+    expect(workflow).toContain(
+      './node_modules/.bin/tsx control-plane/packages/shared/src/daily6-diagnostic-admission.ts',
+    );
+    expect(admissionGuard).toContain('DIAGNOSTIC_ADMISSION_REASON=DAILY6_SLOT_WINDOW');
+    expect(workflow).not.toContain('psql "$DATABASE_URL"');
+    expect(workflow.match(/bash control-plane\/scripts\/bounded-readonly-psql\.sh/gu)).toHaveLength(
+      6,
+    );
+    expect(boundedReadOnlyPsql).toContain('PGCONNECT_TIMEOUT=10');
+    expect(boundedReadOnlyPsql).toContain(
+      "PGOPTIONS='-c default_transaction_read_only=on -c statement_timeout=15000'",
+    );
+    expect(boundedReadOnlyPsql).toContain('timeout --kill-after=5s 45s psql');
     expect(workflow).toContain("worker_failure_class='WORKER_TIMEOUT'");
     expect(workflow.match(/get_diagnostic_commercial_snapshot\(\)/gu)).toHaveLength(2);
-    expect(workflow).not.toMatch(/select count\(\*\) from public\.(daily6_batches|daily6_send_ledger|campaign_outbox|pilot_manual_email_send_attempts)/u);
+    expect(workflow).not.toMatch(
+      /select count\(\*\) from public\.(daily6_batches|daily6_send_ledger|campaign_outbox|pilot_manual_email_send_attempts)/u,
+    );
     expect(workflow).not.toContain('PII_SAFE_TELEMETRY=PASS');
     expect(workflow).not.toMatch(/secrets\.GMAIL|secrets\.WHATSAPP/u);
     expect(workflow).not.toContain('daily6-v1');
     expect(workflow).toContain("echo 'DIAGNOSTIC_TARGET_GUARD=PASS'");
 
     const identityGeneration = workflow.indexOf('Generate isolated diagnostic identity');
-    const configValidation = workflow.indexOf('Validate bounded worker configuration before enqueue');
-    const databaseValidation = workflow.indexOf('Validate bounded worker database identity before enqueue');
+    const configValidation = workflow.indexOf(
+      'Validate bounded worker configuration before enqueue',
+    );
+    const databaseValidation = workflow.indexOf(
+      'Validate bounded worker database identity before enqueue',
+    );
     const baseline = workflow.indexOf('Capture commercial side-effect baseline');
     const enqueue = workflow.indexOf('Enqueue isolated diagnostic collection');
+    const admission = workflow.indexOf('Protect natural Daily-6 windows before diagnostic work');
     expect(identityGeneration).toBeGreaterThan(-1);
     expect(configValidation).toBeGreaterThan(identityGeneration);
     expect(databaseValidation).toBeGreaterThan(configValidation);
     expect(baseline).toBeGreaterThan(databaseValidation);
     expect(enqueue).toBeGreaterThan(baseline);
+    expect(admission).toBeGreaterThan(-1);
+    expect(admission).toBeLessThan(
+      workflow.indexOf('Verify hosted readiness and diagnostic preflight'),
+    );
+    expect(admission).toBeLessThan(identityGeneration);
   });
 });

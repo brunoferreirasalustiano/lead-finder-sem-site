@@ -34,10 +34,10 @@ permissions:
   contents: read
 
 concurrency:
-  # Serialize with Daily-6 so the global commercial snapshot cannot observe
-  # writes from an unrelated commercial run while proving zero side effects.
-  # Keep pending slots queued instead of replacing them with a diagnostic run.
-  group: daily6-dispatcher
+  # Diagnostics have an independent queue so they cannot delay a natural slot.
+  # The admission guard below prevents provider/DB work from overlapping a
+  # possible Daily-6 execution window.
+  group: daily6-discovery-diagnostic
   queue: max
   cancel-in-progress: false
 
@@ -127,6 +127,12 @@ jobs:
           ref: ${{ inputs.expected_sha }}
           fetch-depth: 1
 
+      - name: Checkout control-plane safety guards
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          path: control-plane
+
       - name: Verify exact SHA and non-commercial boundary
         shell: bash
         env:
@@ -142,6 +148,16 @@ jobs:
           test -z "${WHATSAPP_ACCESS_TOKEN:-}"
           echo 'REQUEST_MODE=DIAGNOSTIC'
           echo 'COMMERCIAL_SLOT=NONE'
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+
+      - name: Protect natural Daily-6 windows before diagnostic work
+        shell: bash
+        run: ./node_modules/.bin/tsx control-plane/packages/shared/src/daily6-diagnostic-admission.ts
 
       - name: Verify hosted readiness and diagnostic preflight
         shell: bash
@@ -170,11 +186,6 @@ jobs:
           echo 'HML_READINESS=PASS'
           echo 'DISCOVERY_PREFLIGHT=PASS'
 
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-      - run: npm ci
       - run: npm run build
 
       - name: Generate isolated diagnostic identity
@@ -214,9 +225,9 @@ jobs:
           DATABASE_URL: ${{ secrets.HML_DATABASE_URL }}
         run: |
           set -Eeuo pipefail
-          if ! database_user="$(PGOPTIONS='-c default_transaction_read_only=on' psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -Atqc 'select current_user' 2>/dev/null)"; then
+          if ! database_user="$(bash control-plane/scripts/bounded-readonly-psql.sh -X -v ON_ERROR_STOP=1 -Atqc 'select current_user' 2>/dev/null)"; then
             echo 'DISCOVERY_DATABASE_IDENTITY=FAIL' >&2
-            echo 'DISCOVERY_DATABASE_IDENTITY_FAILURE_CLASS=DATABASE_CONNECTION' >&2
+            echo 'DISCOVERY_DATABASE_IDENTITY_FAILURE_CLASS=DATABASE_QUERY_OR_TIMEOUT' >&2
             exit 1
           fi
           if [ "$database_user" != 'lead_finder_discovery_runtime' ]; then
@@ -225,20 +236,26 @@ jobs:
             exit 1
           fi
           echo 'DISCOVERY_DATABASE_IDENTITY=PASS'
-          if ! capabilities="$(PGOPTIONS='-c default_transaction_read_only=on -c statement_timeout=15000' psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -At -f database/security/check_discovery_worker_capabilities.sql 2>/dev/null)" || [ "$capabilities" != 't' ]; then
+          if ! capabilities="$(bash control-plane/scripts/bounded-readonly-psql.sh -X -v ON_ERROR_STOP=1 -At -f database/security/check_discovery_worker_capabilities.sql 2>/dev/null)" || [ "$capabilities" != 't' ]; then
             echo 'DISCOVERY_DATABASE_CAPABILITIES=FAIL' >&2
+            echo 'DISCOVERY_DATABASE_CAPABILITIES_FAILURE_CLASS=DATABASE_QUERY_OR_TIMEOUT' >&2
             exit 1
           fi
           echo 'DISCOVERY_DATABASE_CAPABILITIES=PASS'
 
       - name: Capture commercial side-effect baseline
+        id: baseline
         shell: bash
         env:
           DATABASE_URL: ${{ secrets.HML_DATABASE_URL }}
         run: |
           set -Eeuo pipefail
-          baseline="$(PGOPTIONS='-c default_transaction_read_only=on' psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -AtF '|' -c \
-            "select * from lead_finder_internal.get_diagnostic_commercial_snapshot()")"
+          if ! baseline="$(bash control-plane/scripts/bounded-readonly-psql.sh -X -v ON_ERROR_STOP=1 -AtF '|' -c \
+            "select * from lead_finder_internal.get_diagnostic_commercial_snapshot()" 2>/dev/null)"; then
+            echo 'COMMERCIAL_BASELINE=FAILED' >&2
+            echo 'COMMERCIAL_BASELINE_FAILURE_CLASS=DATABASE_QUERY_OR_TIMEOUT' >&2
+            exit 1
+          fi
           echo "COMMERCIAL_BASELINE=$baseline" >> "$GITHUB_ENV"
 
       - name: Enqueue isolated diagnostic collection
@@ -264,9 +281,13 @@ jobs:
           enqueue_exit_code=$?
           set -e
           if [ "$enqueue_exit_code" -ne 0 ]; then
-            reconciled_status="$(printf '%s\n' "select status from public.collection_jobs where request_identity = :'request_identity';" | \
-              PGOPTIONS='-c default_transaction_read_only=on' psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -At \
-                -v request_identity="$REQUEST_IDENTITY")"
+            if ! reconciled_status="$(printf '%s\n' "select status from public.collection_jobs where request_identity = :'request_identity';" | \
+              bash control-plane/scripts/bounded-readonly-psql.sh -X -v ON_ERROR_STOP=1 -At \
+                -v request_identity="$REQUEST_IDENTITY" 2>/dev/null)"; then
+              echo 'DIAGNOSTIC_ENQUEUE=FAILED' >&2
+              echo 'DIAGNOSTIC_ENQUEUE_FAILURE_CLASS=DATABASE_QUERY_OR_TIMEOUT' >&2
+              exit 1
+            fi
             if [ "$reconciled_status" != 'PENDING' ]; then
               echo 'DIAGNOSTIC_ENQUEUE=FAILED' >&2
               echo 'DIAGNOSTIC_ENQUEUE_FAILURE_CLASS=UNCOMMITTED_OR_UNKNOWN' >&2
@@ -319,17 +340,26 @@ jobs:
           echo 'PROVIDER_ACCOUNTING=PASS'
 
       - name: Verify zero commercial effects on every exit path
-        if: ${{ always() }}
+        if: ${{ always() && steps.baseline.outcome == 'success' }}
         shell: bash
         env:
           DATABASE_URL: ${{ secrets.HML_DATABASE_URL }}
         run: |
           set -Eeuo pipefail
           test -n "${COMMERCIAL_BASELINE:-}"
-          after="$(PGOPTIONS='-c default_transaction_read_only=on' psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -AtF '|' -c \
-            "select * from lead_finder_internal.get_diagnostic_commercial_snapshot()")"
+          if ! after="$(bash control-plane/scripts/bounded-readonly-psql.sh -X -v ON_ERROR_STOP=1 -AtF '|' -c \
+            "select * from lead_finder_internal.get_diagnostic_commercial_snapshot()" 2>/dev/null)"; then
+            echo 'COMMERCIAL_SIDE_EFFECT_AUDIT=FAILED' >&2
+            echo 'COMMERCIAL_SIDE_EFFECT_AUDIT_FAILURE_CLASS=DATABASE_QUERY_OR_TIMEOUT' >&2
+            exit 1
+          fi
           test "$after" = "$COMMERCIAL_BASELINE"
           echo 'COMMERCIAL_SIDE_EFFECTS=0'
+
+      - name: Report commercial side-effect audit unavailable
+        if: ${{ always() && steps.baseline.outcome != 'success' }}
+        shell: bash
+        run: echo 'COMMERCIAL_SIDE_EFFECT_AUDIT=NOT_VERIFIED_BASELINE_UNAVAILABLE'
 
       - name: Verify terminal diagnostic state
         if: ${{ always() && steps.identity.outcome == 'success' && steps.enqueue.outcome != 'skipped' }}
@@ -338,10 +368,12 @@ jobs:
           DATABASE_URL: ${{ secrets.HML_DATABASE_URL }}
         run: |
           set -Eeuo pipefail
-          row="$(printf '%s\n' "select request_mode,status,coalesce(error,'NONE') from public.collection_jobs where request_identity = :'request_identity';" | \
-            PGCONNECT_TIMEOUT=10 PGOPTIONS='-c default_transaction_read_only=on -c statement_timeout=15000' \
-              psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -AtF '|' \
-              -v request_identity="$REQUEST_IDENTITY" 2>/dev/null)"
+          if ! row="$(printf '%s\n' "select request_mode,status,coalesce(error,'NONE') from public.collection_jobs where request_identity = :'request_identity';" | \
+            bash control-plane/scripts/bounded-readonly-psql.sh -X -v ON_ERROR_STOP=1 -AtF '|' \
+              -v request_identity="$REQUEST_IDENTITY" 2>/dev/null)"; then
+            echo 'DIAGNOSTIC_COLLECTION_STATE=QUERY_FAILED_OR_TIMEOUT' >&2
+            exit 1
+          fi
           if [ -z "$row" ]; then
             echo 'DIAGNOSTIC_COLLECTION_STATE=NOT_FOUND' >&2
             exit 1

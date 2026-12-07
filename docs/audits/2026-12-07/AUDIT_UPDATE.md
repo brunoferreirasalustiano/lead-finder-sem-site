@@ -44,3 +44,16 @@ Validações locais observadas: PR #369, 34/34 testes focalizados, typecheck, ES
 5. Não fazer dispatch diagnóstico nem slot comercial sem uma autorização separada para escrita operacional, readiness atual comprovada e revisão de estado/idempotência.
 
 **Prova de sucesso:** não estabelecida. CI local/remoto não equivale a readiness hosted; readiness não equivale a execução; execução sem Gmail SENT + ledger exatamente uma vez não equivale a envio provado.
+
+## Adendo — F-023/F-024, evidência vinculada ao contato
+
+Em 2026-12-07, a worktree `codex/hml-fail-closed-send-stop-20261206` contém uma implementação local ainda não publicada para os findings estruturais F-023/F-024:
+
+- A migration candidata `0077_daily6_contact_business_evidence.sql` liga novas observações BUSINESS_EMAIL ao `contact_id`, não faz backfill heurístico de fingerprints históricos, exige evidência VERIFIED/PASS com confiança mínima 0.850 e preserva decisões humanas como veto.
+- O enriquecimento grava a observação e só materializa decisão automatizada para o mesmo contato validado; seleção e preparação verificam que a decisão vigente referencia a evidência atual do contato selecionado.
+- A função de materialização é `SECURITY DEFINER`, com `search_path` fixo; o runtime recebe EXECUTE específico, sem grants diretos na tabela de decisões.
+- A worktree passou 15/15 testes estáticos focalizados, `npm run typecheck`, `npm run build`, ESLint focalizado e `git diff --check`.
+- A integração PostgreSQL ficou **NOT RUN**: `DATABASE_URL` não estava configurada e Docker não estava disponível. Nenhuma instância local/remota foi tocada; portanto aplicação dupla, locks, upgrade e privilégios reais continuam sem prova.
+- O código está em worktree suja, baseada no commit local `9fdef9a`; ela está 8 commits à frente e 1 atrás da branch HML remota. O remoto observado é `00edee1` e termina em migration `0075`; não contém `0076`/`0077`. Um `git merge-tree --write-tree` dos commits já registrados não apontou conflito textual, mas os arquivos não commitados não fizeram parte da simulação e compatibilidade semântica continua pendente.
+
+O patch não foi copiado, commitado, publicado ou aplicado. A migration `0077` depende da reconciliação da sequência HML, de testes PostgreSQL descartáveis aplicando-a duas vezes, revisão independente de SECURITY DEFINER/ordem de locks e CI no HEAD exato. Não remover o bloqueio atual de elegibilidade nem habilitar envio para compensar F-023.

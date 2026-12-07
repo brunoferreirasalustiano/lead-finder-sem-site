@@ -17,7 +17,7 @@ describe('native Daily-6 scheduler control plane', () => {
       'EXPECTED_OPERATIONAL_SHA: 163b6aae13d749387c6834da100b1d149b7c01b6',
     );
     expect(workflow).toContain(
-      'EXPECTED_HML_BRANCH_SHA: bec6b8a25f811338c62fe86562dfb1d3f5e551d6',
+      'EXPECTED_HML_BRANCH_SHA: 00edee1bde1ba815ae32920ecf12732fe2a2b098',
     );
     expect(workflow).toContain('test "$remote_sha" = "$EXPECTED_BRANCH_SHA"');
     expect(workflow).toContain(

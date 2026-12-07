@@ -44,9 +44,9 @@ No SHA Render live `163b6aae`, `/health/ready` executa uma transação de readin
 - F-004/P1: a causa histórica de INVALID_SOURCE_RESPONSE não foi identificada empiricamente. PR #377 HEAD `fd9d50fba3042f019848035a711fa570277ee7c9` corrige classificação de body-read e respeita `retryable=false`; CI `47714347135` 7/7 PASS, sem provider call ou deploy.
 - F-020/P2: os loops Tavily/CNPJ.ws/HTTP genérico ignoravam diagnóstico não retryable; correção e regressões estão no mesmo HEAD #377; status FIX_IN_PROGRESS enquanto Draft/não live.
 - F-017/P1: falha de fonte foi mascarada por exit code zero em setembro; código HML atual tem tratamento não-zero testado 9/9, mas Render live não prova conter essa correção.
-- F-005/P1: branch local `codex/hml-fail-closed-send-stop-20261206` HEAD `b70445ed249408abc160a626b007c2360ed442bd` impede envio de aprovados após `FAIL_CLOSED`. Migration 0076 também corrige linhas históricas `COMPLETED` com motivo `FAIL_CLOSED`/`DELIVERY_IN_PROGRESS`; a mutação é delimitada, mas exige revisão de escopo e backup antes de qualquer aplicação hosted. Testes focados 21/21 PASS nesta retomada; integração PostgreSQL 16.16 descartável, duas passagens, já tinha PASS em registro anterior. Sem PR/CI/HML.
-- F-006/P1: a mesma branch trata `IN_PROGRESS` como fence fail-closed, sem retry nem próximo destinatário. O teste de `runDaily6Slot` comprova que somente um destinatário é processado. Testes focados 21/21, typecheck, build e lint locais PASS; sem PR/CI/HML.
-- F-007/P1 condicional: contrato LQI permite omitir `blockingReasons`; revisão independente não encontrou caller de produção em main/HML, então bypass ativo no Daily-6 não está provado.
+- F-005/P1: branch local `codex/hml-fail-closed-send-stop-20261206` HEAD `9fdef9a0d95c2f2208cb2f53604f15d708bc900b` impede envio de aprovados após `FAIL_CLOSED`. Migration 0076 também corrige linhas históricas `COMPLETED` com motivo `FAIL_CLOSED`/`DELIVERY_IN_PROGRESS`; exige revisão de escopo e backup antes de aplicação hosted. Testes focados 22/22 PASS, suíte completa 5.143 PASS/8 skipped, build/typecheck/lint/diff-check PASS. O patch permanece local, sem PR/CI/HML.
+- F-006/P1: a mesma branch trata `IN_PROGRESS` como fence fail-closed, sem retry nem próximo destinatário. O teste de `runDaily6Slot` comprova que somente um destinatário é processado; mesmas validações locais de F-005, sem PR/CI/HML.
+- F-007/P1 condicional: o helper LQI permite omitir `blockingReasons`; a busca no código de produção main/HML não encontrou caller de `evaluateLeadQualification`. O patch LQI não altera o Daily-6 e bypass ativo continua não provado.
 - F-008/P2: consulta Overpass efetiva filtra por nome da cidade; UF/país só aparecem em comentário. Seleção errada de homônimo é risco estrutural, não ocorrência observada.
 - F-009/P2: fallbacks amplos incluem `shop=hairdresser` em barbearias, `shop=car_repair` em autoelétrica e `craft` genérico em prestadores; precisão real não foi medida.
 - F-010/P2: PR #369 habilita egress/enqueue/persistência e não é read-only; nenhum dispatch foi executado. F-011/P2: `queue: max` preserva mais execuções pendentes, mas a thread independente permanece aberta devido ao limite documentado de 100 itens.
@@ -55,6 +55,9 @@ No SHA Render live `163b6aae`, `/health/ready` executa uma transação de readin
 - F-015/P1: última autorização conhecida expirou; valor atual não consultado nem renovado.
 - F-016/P1: backup/restore e preservação de supressões sem prova nesta auditoria.
 - F-018/P1: dois runs históricos chegaram ao endpoint nativo mas o log não prova emails enviados nem zero envios; Gmail SENT/ledger históricos não estão acessíveis nesta auditoria.
+- F-023/P1 estrutural: `list_daily6_candidates` exige decisão empresarial atual por `contact_id`, mas o enriquecimento normal só grava `lead_evidence`/`lead_contacts`; a gravação automatizada em `contact_email_business_evidence` ocorre em `prepare_daily6_pilot_context`, chamada somente depois da seleção/aprovação. Sem decisão previamente materializada, o candidato não chega à função que poderia criar essa decisão. O impacto quantitativo em HML não foi provado porque não houve consulta DB.
+- F-024/P1 integridade: `prepare_daily6_pilot_context` busca a evidência BUSINESS_EMAIL mais recente somente por `lead_id` e grava seu fingerprint para `p_contact_id`, sem vínculo explícito entre evidência e contato. Isso pode atribuir evidência de um endereço a outro. Não prova que ocorreu em dado hospedado.
+- F-025/P2 observabilidade: o caminho real convertia todo `readyToSend=false` em `REJECTED`; assim `UNKNOWN` e `BLOCKED` não eram representados nos contadores da seleção. Correção local separa incerteza, rejeição explícita e bloqueio sem alterar a aprovação ou os gates.
 
 Detalhes: FINDINGS_REGISTER.md.
 
@@ -63,9 +66,9 @@ Detalhes: FINDINGS_REGISTER.md.
 | Fase | Status | Evidência/limite |
 |---|---|---|
 | A — auditoria e reconciliação | IN_PROGRESS | branches, migrations Git, PRs, três falhas de pin, provider e qualidade/geografia revalidados; Supabase/backup ainda sem prova |
-| B — correções de código | IN_PROGRESS | patches locais F-005/F-006 validados; F-017 no HML source atual testado 9/9; PR #377 HEAD `fd9d50fba3042f019848035a711fa570277ee7c9` corrige classificação/retry, CI `47714347135` 7/7 PASS, mas não prova a causa histórica; PR #369 HEAD `b3a73f33a52f9c0172d7b127775cabc29527ad0e` tem revisão independente e CI exato `47709211589` 6/6 PASS, mas segue Draft devido à thread P2 aberta. LQI/geografia sem promoção; nenhum patch foi implantado |
+| B — correções de código | IN_PROGRESS | F-005/F-006/F-021/F-022/F-025 locais no HEAD `9fdef9a`; 22 testes focados e 5.143 testes completos PASS, 8 skipped; build/typecheck/lint PASS. F-023/F-024 precisam de desenho de vínculo por contato e migration append-only. PR #369 segue Draft pela thread P2; PR #377 não prova causa histórica; nenhuma mudança foi implantada |
 | C — banco e infraestrutura | BLOCKED | sem prova hosted atual de migrations/ACL; restore controlado não executado |
-| D — validação integral | IN_PROGRESS | CI #369 `47709211589` 6/6 PASS no HEAD exato e smoke descartável `47709211580` PASS; revisão independente concluída. PR #377 HEAD `fd9d50fba3042f019848035a711fa570277ee7c9`, CI `47714347135` 7/7 PASS; #378 conforme HEAD documentado. PR #381 HEAD pré-atualização `65707a0c05f8afbab5cd907fa17346eab0e429e9`, CI `47715544074` 6/6 PASS; esta atualização documental exigirá novo CI. Correção F-005/F-006 tem 21 testes focados/build/typecheck/lint locais PASS; PR/CI/HML ainda ausentes. Concorrência hosted, restore hospedado e hosted smoke não executados |
+| D — validação integral | IN_PROGRESS | CI #369 `47709211589` 6/6 PASS no HEAD exato e smoke descartável `47709211580` PASS; revisão independente concluída. PR #377 HEAD `fd9d50fba3042f019848035a711fa570277ee7c9`, CI `47714347135` 7/7 PASS; #378 conforme snapshot anterior. PR #381 está Draft no HEAD `d9eb4a368126a42e434f699b4aa74c830402c5ce`, CI anterior `47727400468` 6/6 PASS; o novo commit documental exigirá CI no head atualizado. Patch local HML F-005/F-006/F-021/F-022/F-025 HEAD `9fdef9a`, teste focal 22/22 e suíte 5.143 PASS/8 skipped, build/typecheck/lint/diff-check PASS; sem PR/CI/HML. Concorrência hosted, restore hospedado e hosted smoke não executados |
 | E — recuperação operacional | BLOCKED | nenhum SHA comum aprovado; autorização comercial não renovada |
 | F — precisão comercial | IN_PROGRESS | auditoria estática confirmou riscos geográficos e fallbacks amplos; métricas e amostra rotulada não executadas |
 | G — prontidão comercial | NO-GO | não realizar envios; gates e alinhamento não comprovados |
@@ -76,13 +79,13 @@ Esta auditoria não iniciou deploy/restart, migration hosted, alteração de con
 
 ## Próximos passos
 
-1. Manter a PR #369 Draft: revisão independente e CI do HEAD `b3a73f33a52f9c0172d7b127775cabc29527ad0e` concluíram, mas permanece thread P2 de concorrência e a proteção de branch principal não exige revisão obrigatória.
-2. Corrigir no orchestrator HML: FAIL_CLOSED não pode enviar aprovados anteriores; IN_PROGRESS deve parar o slot sem retry.
-3. Adicionar regressão do LQI para bloqueios ausentes, sem presumir uso no Daily-6.
-4. Manter PR #369 sem dispatch. A Environment `hml-discovery` foi restringida e verificada para `main` apenas; isso impede workflow refs alternativas, mas não transforma o diagnostic launcher em read-only (usa providers, `POST /collect` e gravações HML).
+1. Resolver F-023/F-024 com evidência explicitamente ligada ao `contact_id` na ingestão; manter rejeições humanas atuais como veto; adicionar testes de concorrência/obsolescência e integração PostgreSQL antes de propor migration hosted.
+2. Fazer revisão independente e alinhar o patch local F-005/F-006/F-021/F-022/F-025 sem misturar com a PR #377, que trata o adapter externo.
+3. Manter a PR #369 Draft: continua com thread P2 de concorrência aberta; não despachar o diagnostic launcher (usa providers, `POST /collect` e grava HML).
+4. Manter LQI separado: não integrar ao Daily-6 até provar caller e objetivo de negócio.
 5. Obter leitura atual dos registries, funções, ACL/RLS e scheduler Supabase antes de qualquer DDL.
-6. Reconciliar uma unidade pequena de promoção; não mesclar 130/371 commits.
-7. Manter autorização comercial sem renovação até autorização separada.
+6. Reconciliar a fila de PRs antes de publicar patch funcional; não misturar branches divergentes.
+7. Manter autorização comercial sem renovação até gates operacionais separados passarem.
 
 ## Continuação — revisão de exceções de envio e fechamento documental
 
@@ -92,7 +95,7 @@ O contrato TypeScript do relatório também foi alinhado para aceitar `FAILED`, 
 
 Validação local atual dos worktrees:
 
-- HML/orquestrador: teste focal 18/18; suíte completa 5139 PASS / 8 skipped; typecheck, lint, build e diff-check PASS. Uma tentativa concorrente anterior teve dois timeouts nos subprocessos do teste de startup; o alvo isolado passou e a suíte inteira repetida sem concorrência passou. Contenção local é hipótese provável, não comprovada.
+- HML/orquestrador (checkpoint anterior, supersedido pela validação final abaixo): teste focal 18/18; suíte completa 5.139 PASS / 8 skipped; typecheck, lint, build e diff-check PASS. Uma tentativa concorrente teve dois timeouts de subprocessos de startup; contenção é hipótese, não causa comprovada.
 - LQI: testes focados 48/48; suíte completa 4771 PASS / 7 skipped; typecheck, lint, build e diff-check PASS. `blockingReasons` agora é obrigatório no contrato TS e negativas booleanas viram bloqueios determinísticos, mas ainda não existe caller de produção comprovado nem PR/CI.
 - A revisão independente documental concluiu crosswalk dos Problemas 01–25 em `PROBLEM_CROSSWALK.md`; os requisitos sem evidência estão rotulados `NOT_ASSESSED`, `NOT_RUN` ou `NOT_PROVEN`, sem convertê-los em defeitos confirmados.
 
@@ -102,6 +105,14 @@ Sem mudanças hospedadas: nenhum deploy/restart, migration, variável/secrets, p
 
 Este aditamento prevalece sobre amostras/contagens de validação anteriores neste documento. O `main` remoto continua em `ceca4649ce091c3bf0272b78faa296a8babd3102`; HML em `bec6b8a25f811338c62fe86562dfb1d3f5e551d6`; Render LIVE em `163b6aae13d749387c6834da100b1d149b7c01b6`; pin do dispatcher em `5dcd58f33d47768259e95e5c289e2e1a8a72697d`. O serviço segue Free e `autoDeploy=no`. Um GET único de `/health/ready` respondeu 200 (57 bytes), sem SHA; readiness sustentada e identidade do runtime continuam NOT_PROVEN. Não foi feita leitura nova de Supabase.
 
-O patch local do orquestrador agora cobre exceções `NOT_FOUND` e `INVALID_STATE` depois da invocação do sender, confere o nome `finalize_daily6_batch`, persiste o fence `AMBIGUOUS_SEND`, bloqueia o batch e interrompe antes de preparar/enviar um segundo candidato. Validação final: 19/19 testes focados, 5.140 PASS / 8 skipped na suíte, build, typecheck, lint e diff-check PASS. O número de chamadas do provider em uma falha real após invocação permanece desconhecido; o teste é sintético e não chamou provider.
+O patch local do orquestrador cobre exceções `NOT_FOUND` e `INVALID_STATE` depois da invocação do sender, confere `finalize_daily6_batch`, persiste o fence `AMBIGUOUS_SEND`, bloqueia o batch e interrompe antes de preparar/enviar outro candidato. O registro de 19/19 testes focados e 5.140 PASS / 8 skipped é um checkpoint anterior, supersedido pela revalidação final abaixo. O número de chamadas provider numa falha real após invocação permanece desconhecido; o teste é sintético e não chamou provider.
 
 O patch LQI tem 48/48 testes focados, suíte completa 4.771 PASS / 7 skipped, build/typecheck/lint PASS e aprovação independente; não foi encontrado caller de produção, portanto não altera nem comprova o comportamento do Daily-6. Ambos os patches funcionais seguem locais, sem PR/CI/deploy. Nenhum side effect comercial foi executado.
+
+## Aditamento — caminho real de aprovação e telemetria
+
+Inspeção estática de `packages/database/src/daily6-orchestrator.ts`, `packages/database/src/enrichment.ts`, migrations 0056/0062/0072 confirmou F-023/F-024: o resolver exige evidência `contact_email_business_evidence` por contato antes da seleção; o enriquecimento normal não grava essa tabela; o procedimento que grava `AUTOMATED_COMPLIANCE` roda somente depois da seleção. O procedimento também procura o último BUSINESS_EMAIL apenas por `lead_id`, sem exigir que a evidência corresponda a `p_contact_id`. Estes são defeitos estruturais confirmados no código, mas não provam a quantidade de candidatos afetada nem a ocorrência em HML.
+
+O helper `evaluateLeadQualification` não tem caller de produção encontrado nos worktrees main/HML; portanto, as mudanças LQI não influenciam as aprovações Daily-6. No caminho real, o patch local F-025 agora classifica evidência faltante como `UNKNOWN`, bloqueios duros como `BLOCKED` e rejeições explícitas como `REJECTED`; qualquer razão desconhecida também permanece `UNKNOWN`. Não altera `readyToSend`, filtros, quota ou envio.
+
+Validação mais recente do worktree HML HEAD `9fdef9a0d95c2f2208cb2f53604f15d708bc900b`: teste focal Daily-6 22/22, suíte completa 5.143 PASS / 8 skipped, build/typecheck/lint/diff-check PASS. O patch está oito commits à frente do remote HML, mas não foi enviado, não tem CI/PR e não foi implantado. Sem deploy, migration hosted, consulta DB, provider, Gmail ou envio comercial nesta etapa.

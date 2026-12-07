@@ -40,14 +40,17 @@ Também abertas: PR #369 (`main`, Draft, diagnóstico com egress e persistência
 
 - **F-021 (P1, risco estrutural):** uma exceção `NOT_FOUND`/`INVALID_STATE` dentro de `sendPreparedManualEmail` podia ser tratada como rejeição pré-send. Como o sender pode chamar provider antes de uma falha de persistência terminal, o resultado pode ser ambíguo. A correção local separa o estágio: exceções após invocar sender tornam o batch `AMBIGUOUS_SEND` e encerram o slot. Regression sintética verifica que não há segundo destinatário. Não prova que houve um segundo envio histórico.
 - **F-022 (P2, contrato):** o finalizador SQL pode devolver um status terminal `FAILED`, omitido pela união TypeScript. A tipagem local foi alinhada; typecheck/build passaram.
-- **Estado dos patches locais:** worktree HML `codex/hml-fail-closed-send-stop-20261206` tem 18 testes focados e suíte completa 5139 PASS/8 skipped, lint/typecheck/build PASS; worktree LQI `codex/lqi-deterministic-blocks-20261206` tem suíte completa 4771 PASS/7 skipped e lint/typecheck/build PASS. Nenhum dos dois está em PR/CI ou foi implantado.
+- **F-023 (P1, bloqueio estrutural de elegibilidade):** o resolver exige evidência empresarial atual em `contact_email_business_evidence` para o `contact_id`, mas o enriquecimento comum não a grava; o único escritor automatizado encontrado é `prepare_daily6_pilot_context`, chamado depois da seleção. Candidatos frescos sem materialização prévia não chegam à função que poderia criar a evidência. Impacto em volume HML não consultado.
+- **F-024 (P1, integridade da evidência):** `prepare_daily6_pilot_context` seleciona BUSINESS_EMAIL por `lead_id` sem `contact_id` e grava o fingerprint para `p_contact_id`; o código não prova que o e-mail evidenciado é o contato selecionado. Não declarar ocorrência em dados hospedados.
+- **F-025 (P2, telemetria):** a rota real convertia todos os resultados `readyToSend=false` em `REJECTED`, apagando a distinção entre evidência incerta e rejeição/bloqueio. Commit local `9fdef9a` mantém todos os gates e separa status; sem CI/PR/hosted proof.
+- **Estado dos patches locais:** worktree HML `codex/hml-fail-closed-send-stop-20261206`, HEAD `9fdef9a0d95c2f2208cb2f53604f15d708bc900b`, tem teste Daily-6 focal 22/22 e suíte completa 5.143 PASS/8 skipped, build/typecheck/lint/diff-check PASS; está 8 commits à frente do remote, sem PR/CI/deploy. Worktree LQI `codex/lqi-deterministic-blocks-20261206` tem suíte 4.771 PASS/7 skipped, mas não foi encontrado caller de produção. Nenhum patch foi implantado.
 
 ## Resumo de cobertura
 
 - Todos os 25 problemas estão ligados a finding, relatório ou status explícito de `NOT_ASSESSED`/`NOT_PROVEN`.
 - F-021/F-022 são findings adicionais da seção de investigação obrigatória; ficam fora da contagem de 25.
 - Contagem por avaliação principal: `INVESTIGATED=25`, `CONFIRMED_STRUCTURAL=6`, `FIX_IN_PROGRESS=1`, `TESTED_LOCAL_NOT_RELEASED=1`, `PARTIAL=6`, `BLOCKED_OR_NOT_PROVEN=5`, `NOT_ASSESSED=6`, `FALSE_POSITIVE=0`. Essas categorias somam 25; `CONFIRMED_STRUCTURAL` não significa ocorrência/envio comercial.
-- Findings adicionais: `F-021=P1` e `F-022=P2`, ambos com correção local/testes; sem PR/CI/hosted proof.
+- Findings adicionais: `F-021=P1`, `F-022=P2`, `F-023=P1`, `F-024=P1` e `F-025=P2`; correções F-021/F-022/F-025 locais com testes. F-023/F-024 exigem desenho por contato e migration; sem PR/CI/hosted proof.
 - Gaps de cobertura documental não são contados como bugs confirmados.
 - Issues e PRs são apenas inventariadas; estado aberto não substitui revisão dos critérios.
 - Não houve deploy, migration hosted, mudança de configuração, provider, Gmail, envio comercial ou mutação em Supabase nesta auditoria.

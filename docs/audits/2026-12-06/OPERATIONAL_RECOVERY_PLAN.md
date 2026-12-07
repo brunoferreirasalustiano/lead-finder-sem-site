@@ -7,7 +7,7 @@ O slot natural das 13:07 BRT (2026-12-06 16:07:15Z) foi entregue como `workflow_
 ## Sequência
 
 1. Manter #369 Draft até revisão da thread de concorrência e revisão independente; o helper já rejeita BLOCKED, falha, ambiguidade, replay e contadores incoerentes, mas seu PASS é somente resultado terminal/API, não prova de envio.
-2. A correção HML F-005/F-006 está local na branch `codex/hml-fail-closed-send-stop-20261206` (HEAD `b70445ed`): impede enviar aprovações anteriores a FAIL_CLOSED e para em IN_PROGRESS. Revalidação local focada 21/21, build/typecheck/lint PASS; requer revisão independente e reconciliação de lineage antes de PR.
+2. As correções locais F-005/F-006/F-021/F-022/F-025 estão na branch `codex/hml-fail-closed-send-stop-20261206`, HEAD `9fdef9a0d95c2f2208cb2f53604f15d708bc900b`: impede envios após FAIL_CLOSED/IN_PROGRESS, para diante de exceção ambígua após invocar sender, alinha o tipo de estado terminal e registra UNKNOWN/BLOCKED/REJECTED sem relaxar elegibilidade. Validação local mais recente: 22/22 focados, 5.143 PASS/8 skipped, build/typecheck/lint/diff-check PASS. A branch está oito commits à frente do remoto; requer revisão independente e reconciliação de lineage/fila antes de qualquer PR.
 3. Revisar migration 0076 e a alteração histórica `COMPLETED`→`BLOCKED` com contagem read-only, backup/restore isolado e prova de ACL antes de qualquer decisão de aplicação. Nenhum DDL hosted foi executado.
 4. Reconciliar a fila de PRs funcionais (#369, #377, #378) antes de abrir outra; a regra local limita a duas PRs funcionais abertas.
 5. Definir release unit compatível de API/worker/migrations/dependências; não mesclar 501 commits indiscriminadamente.

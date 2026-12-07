@@ -32,7 +32,7 @@ concurrency:
 env:
   # Render auto-deploy is disabled, so the live artifact can lag the reviewed HML branch.
   EXPECTED_OPERATIONAL_SHA: 163b6aae13d749387c6834da100b1d149b7c01b6
-  EXPECTED_HML_BRANCH_SHA: bec6b8a25f811338c62fe86562dfb1d3f5e551d6
+  EXPECTED_HML_BRANCH_SHA: 00edee1bde1ba815ae32920ecf12732fe2a2b098
   HML_BRANCH: hml/render-supabase-plan-b
 
 jobs:

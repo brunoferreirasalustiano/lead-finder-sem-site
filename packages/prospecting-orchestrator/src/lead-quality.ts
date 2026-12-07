@@ -203,9 +203,10 @@ function normalizeBlockingReasons(reasons: unknown): {
 
 function evidenceBlockingReasons(evidence: LeadQualificationEvidence): LeadBlockingReason[] {
   const reasons: LeadBlockingReason[] = [];
-  if (!evidence.apparentActivity) reasons.push('INACTIVE_OR_UNCERTAIN_ACTIVITY');
-  if (!evidence.noOfficialDomain) reasons.push('OFFICIAL_DOMAIN_FOUND');
-  if (!evidence.publicBusinessEmail) reasons.push('BUSINESS_EMAIL_NOT_CONFIRMED');
+  // Prior contact and suppression/bounce are hard safety gates. The other
+  // booleans are quality signals and must affect the score, not bypass its
+  // configured threshold. Inactivity must be reported by the independent
+  // caller gate as INACTIVE_OR_UNCERTAIN_ACTIVITY.
   if (!evidence.noPreviousContact) reasons.push('PREVIOUS_CONTACT_FOUND');
   if (!evidence.noSuppressionOrBounce) reasons.push('SUPPRESSION_OR_BOUNCE_FOUND');
   return reasons;

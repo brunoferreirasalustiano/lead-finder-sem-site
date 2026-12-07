@@ -23,9 +23,11 @@ Limiar é hipótese inicial, não resultado. Calcular por período, segmento, re
 
 ## Separação entre pontuação e elegibilidade
 
-O score é descritivo e nunca substitui os gates. `evaluateLeadQualification` exige `blockingReasons` explicitamente; `[]` só deve ser informado depois de verificar os controles independentes. O runtime também rejeita ausência/formato inválido como `AMBIGUOUS_RESULT`.
+O score mede sinais de qualidade e o limiar define a qualificação. `evaluateLeadQualification` exige `blockingReasons` explicitamente; `[]` só deve ser informado depois de executar os controles independentes. O runtime rejeita resultado ausente, malformado ou desconhecido como `AMBIGUOUS_RESULT`.
 
-Cada evidência booleana é uma afirmação positiva. Quando for `false`, a avaliação deriva um bloqueio determinístico — atividade incerta/inativa, domínio oficial encontrado, e-mail empresarial não confirmado, contato anterior ou supressão/bounce. Nenhum desses sinais pode ser compensado pelos pontos de outros critérios. Sinal desconhecido deve ser representado por evidência inválida/inconclusiva, nunca por `true`.
+Cada evidência booleana é uma afirmação positiva e compõe o score. `false` reduz a pontuação; não é, por si só, prova de que uma empresa está inativa ou de que há um bloqueio de contato. A falta de sinal de atividade pode atingir o limiar exato (80); se uma verificação independente concluir que a empresa está inativa ou não pôde ser confirmada como ativa, o caller deve incluir `INACTIVE_OR_UNCERTAIN_ACTIVITY`. Contato anterior e supressão/bounce continuam bloqueios derivados absolutos; opt-out, DNC, duplicidade e demais gates devem ser informados em `blockingReasons`. Assim, evidência de qualidade não substitui nem compensa os gates de segurança.
+
+No limiar atual, ausência de domínio oficial ou de e-mail empresarial reduz o score para 75 e não qualifica; esses sinais também podem ser promovidos a gates duros por política específica da campanha, informando a razão correspondente. Sinal inválido/desconhecido nunca deve ser convertido em `true`.
 
 `technicalEmail` é um gate técnico adicional, não autorização de canal, identidade, conformidade ou elegibilidade comercial. O LQI não possui caller de produção conhecido; a correção do helper não prova que o pipeline operacional o utilize.
 

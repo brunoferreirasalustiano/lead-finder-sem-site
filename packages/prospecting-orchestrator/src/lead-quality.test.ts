@@ -27,22 +27,34 @@ describe('lead quality score', () => {
     expect(result.eligible).toBe(true);
   });
 
-  it('does not let an exact-threshold score override negative activity evidence', () => {
+  it('accepts the exact threshold when a quality signal is absent and safety gates pass', () => {
     const result = evaluateLeadQualification({
       evidence: { ...completeEvidence, apparentActivity: false },
       blockingReasons: [],
     });
     expect(result.score.total).toBe(80);
-    expect(result.eligible).toBe(false);
-    expect(result.blockingReasons).toContain('INACTIVE_OR_UNCERTAIN_ACTIVITY');
+    expect(result.eligible).toBe(true);
+    expect(result.blockingReasons).toEqual([]);
   });
 
   it.each([
-    ['official domain', 'noOfficialDomain', 'OFFICIAL_DOMAIN_FOUND', 75],
-    ['business email', 'publicBusinessEmail', 'BUSINESS_EMAIL_NOT_CONFIRMED', 75],
+    ['official domain signal', 'noOfficialDomain', 75],
+    ['business email signal', 'publicBusinessEmail', 75],
+  ] as const)('keeps negative %s as a score signal below the threshold', (_label, key, expectedScore) => {
+    const result = evaluateLeadQualification({
+      evidence: { ...completeEvidence, [key]: false },
+      blockingReasons: [],
+    });
+    expect(result.score.total).toBe(expectedScore);
+    expect(result.eligible).toBe(false);
+    expect(result.blockingReasons).toEqual([]);
+    expect(result.rejectionReasons).toContain('SCORE_BELOW_THRESHOLD');
+  });
+
+  it.each([
     ['prior contact', 'noPreviousContact', 'PREVIOUS_CONTACT_FOUND', 85],
     ['suppression or bounce clearance', 'noSuppressionOrBounce', 'SUPPRESSION_OR_BOUNCE_FOUND', 85],
-  ] as const)('blocks negative %s evidence even when the score is otherwise adequate', (_label, key, reason, expectedScore) => {
+  ] as const)('keeps negative %s as an absolute safety blocker', (_label, key, reason, expectedScore) => {
     const result = evaluateLeadQualification({
       evidence: { ...completeEvidence, [key]: false },
       blockingReasons: [],
@@ -110,17 +122,8 @@ describe('lead quality score', () => {
       evidence: { apparentActivity: false, noOfficialDomain: false, publicBusinessEmail: false, noPreviousContact: false, noSuppressionOrBounce: false },
       blockingReasons: [],
     });
-    expect(empty.blockingReasons).toEqual([
-      'INACTIVE_OR_UNCERTAIN_ACTIVITY',
-      'OFFICIAL_DOMAIN_FOUND',
-      'BUSINESS_EMAIL_NOT_CONFIRMED',
-      'PREVIOUS_CONTACT_FOUND',
-      'SUPPRESSION_OR_BOUNCE_FOUND',
-    ]);
+    expect(empty.blockingReasons).toEqual(['PREVIOUS_CONTACT_FOUND', 'SUPPRESSION_OR_BOUNCE_FOUND']);
     expect(empty.rejectionReasons).toEqual([
-      'INACTIVE_OR_UNCERTAIN_ACTIVITY',
-      'OFFICIAL_DOMAIN_FOUND',
-      'BUSINESS_EMAIL_NOT_CONFIRMED',
       'PREVIOUS_CONTACT_FOUND',
       'SUPPRESSION_OR_BOUNCE_FOUND',
       'SCORE_BELOW_THRESHOLD',
@@ -145,10 +148,17 @@ describe('lead quality score', () => {
       blockingReasons: { reason: 'OPT_OUT_FOUND' } as unknown as readonly LeadBlockingReason[],
     });
     expect(negativeEvidence.eligible).toBe(false);
-    expect(negativeEvidence.blockingReasons).toEqual([
-      'INACTIVE_OR_UNCERTAIN_ACTIVITY',
-      'AMBIGUOUS_RESULT',
-    ]);
+    expect(negativeEvidence.blockingReasons).toEqual(['AMBIGUOUS_RESULT']);
+  });
+
+  it('honors an explicit inactive-or-uncertain business gate at the exact score threshold', () => {
+    const result = evaluateLeadQualification({
+      evidence: { ...completeEvidence, apparentActivity: false },
+      blockingReasons: ['INACTIVE_OR_UNCERTAIN_ACTIVITY'],
+    });
+    expect(result.score.total).toBe(80);
+    expect(result.eligible).toBe(false);
+    expect(result.blockingReasons).toEqual(['INACTIVE_OR_UNCERTAIN_ACTIVITY']);
   });
 
   it('fails closed when the required independent safety-gate result is missing at runtime', () => {
@@ -162,6 +172,6 @@ describe('lead quality score', () => {
       evidence: { ...completeEvidence, apparentActivity: false },
     } as unknown as Parameters<typeof evaluateLeadQualification>[0]);
     expect(result.eligible).toBe(false);
-    expect(result.blockingReasons).toEqual(['INACTIVE_OR_UNCERTAIN_ACTIVITY', 'AMBIGUOUS_RESULT']);
+    expect(result.blockingReasons).toEqual(['AMBIGUOUS_RESULT']);
   });
 });

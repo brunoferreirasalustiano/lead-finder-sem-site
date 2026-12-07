@@ -134,7 +134,16 @@ describe('discovery diagnostic workflow contract', () => {
     expect(workflow).toContain('Verify zero commercial effects on every exit path\n        if: ${{ always() }}');
     expect(workflow).toContain('test -n "${COMMERCIAL_BASELINE:-}"');
     expect(workflow).toContain('COMMERCIAL_SIDE_EFFECTS=0');
-    expect(workflow).toContain("test \"$row\" = 'DIAGNOSTIC|COMPLETED|NONE'");
+    expect(workflow).toContain('id: identity');
+    expect(workflow).toContain('id: enqueue');
+    expect(workflow).toContain(
+      "if: ${{ always() && steps.identity.outcome == 'success' && steps.enqueue.outcome != 'skipped' }}",
+    );
+    expect(workflow).toContain('DIAGNOSTIC_COLLECTION_STATE=PARTIAL');
+    expect(workflow).toContain('DIAGNOSTIC_COLLECTION_STATE=FAILED');
+    expect(workflow).toContain('DIAGNOSTIC_COLLECTION_STATE=NOT_FOUND');
+    expect(workflow).toContain('DIAGNOSTIC_COLLECTION_STATE=UNKNOWN');
+    expect(workflow).not.toContain('echo "$row"');
     expect(workflow).toContain('.hostedCommitSha == $expected_sha');
     expect(workflow).toContain("parseWorkerConfig(process.env)");
     expect(workflow).toContain("database_user\" != 'lead_finder_discovery_runtime'");

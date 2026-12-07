@@ -178,6 +178,7 @@ jobs:
       - run: npm run build
 
       - name: Generate isolated diagnostic identity
+        id: identity
         shell: bash
         run: |
           set -Eeuo pipefail
@@ -241,6 +242,7 @@ jobs:
           echo "COMMERCIAL_BASELINE=$baseline" >> "$GITHUB_ENV"
 
       - name: Enqueue isolated diagnostic collection
+        id: enqueue
         shell: bash
         env:
           CATEGORY: ${{ inputs.category }}
@@ -330,16 +332,45 @@ jobs:
           echo 'COMMERCIAL_SIDE_EFFECTS=0'
 
       - name: Verify terminal diagnostic state
-        if: ${{ success() }}
+        if: ${{ always() && steps.identity.outcome == 'success' && steps.enqueue.outcome != 'skipped' }}
         shell: bash
         env:
           DATABASE_URL: ${{ secrets.HML_DATABASE_URL }}
         run: |
           set -Eeuo pipefail
           row="$(printf '%s\n' "select request_mode,status,coalesce(error,'NONE') from public.collection_jobs where request_identity = :'request_identity';" | \
-            PGOPTIONS='-c default_transaction_read_only=on' psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -AtF '|' \
-              -v request_identity="$REQUEST_IDENTITY")"
-          test "$row" = 'DIAGNOSTIC|COMPLETED|NONE'
+            PGCONNECT_TIMEOUT=10 PGOPTIONS='-c default_transaction_read_only=on -c statement_timeout=15000' \
+              psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -AtF '|' \
+              -v request_identity="$REQUEST_IDENTITY" 2>/dev/null)"
+          if [ -z "$row" ]; then
+            echo 'DIAGNOSTIC_COLLECTION_STATE=NOT_FOUND' >&2
+            exit 1
+          fi
+          IFS='|' read -r request_mode collection_status collection_error <<< "$row"
+          if [ "$request_mode" != 'DIAGNOSTIC' ]; then
+            echo 'DIAGNOSTIC_COLLECTION_STATE=UNEXPECTED_MODE' >&2
+            exit 1
+          fi
+          case "$collection_status" in
+            COMPLETED)
+              if [ "$collection_error" != 'NONE' ]; then
+                echo 'DIAGNOSTIC_COLLECTION_STATE=COMPLETED_WITH_ERROR' >&2
+                exit 1
+              fi
+              ;;
+            PENDING|PROCESSING)
+              echo 'DIAGNOSTIC_COLLECTION_STATE=PARTIAL' >&2
+              exit 1
+              ;;
+            FAILED)
+              echo 'DIAGNOSTIC_COLLECTION_STATE=FAILED' >&2
+              exit 1
+              ;;
+            *)
+              echo 'DIAGNOSTIC_COLLECTION_STATE=UNKNOWN' >&2
+              exit 1
+              ;;
+          esac
           echo 'COLLECTION_STATUS=COMPLETED'
           echo 'DAILY6_QUOTA_CONSUMED=0'
           echo 'REAL_EMAIL_PROVIDER_CALLS=0'

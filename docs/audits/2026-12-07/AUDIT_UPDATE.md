@@ -87,6 +87,23 @@ Correção local, ainda não publicada:
 
 Esse finding reforça a decisão **NO-GO**: não promover 0077 nem habilitar o caminho até reconciliar a linhagem 0076→0077 e executar integração em PostgreSQL descartável com duas aplicações da migration, ACL e rollback verificados.
 
+## Adendo — bloqueio do harness de auditoria read-only do Supabase
+
+Em 2026-12-07, a leitura dos metadados do workflow `hml-readonly-database-audit.yml` confirmou que ele é manual (`workflow_dispatch`), limita-se à branch `main`, pede apenas `contents: read` e usa o secret `HML_DATABASE_URL` somente na etapa de auditoria. Não foi disparado um novo workflow nesta investigação.
+
+A execução mais recente visível, run `47769014727` no SHA `59b1ba13202cf17a2646541e8f61350c0f96e07a`, falhou na etapa de auditoria. O resultado sanitizado foi `failureStage=TARGET_CHECK`, `failureClass=TARGET_NOT_CONFIRMED`, `targetFailureReason=URL_OPTIONS_PRESENT`, `databaseMutations=0`, `providerCalls=0` e `gmailCalls=0`. O código faz a validação do destino antes de abrir a conexão; portanto essa tentativa não chegou ao PostgreSQL nem leu catálogo ou registros. `URL_OPTIONS_PRESENT` não distingue query string de fragmento; por segurança, nenhum nome ou valor de parâmetro, URL ou credencial foi exibido. Não é evidência de falha de credencial, banco ou runtime.
+
+Foi preparada uma correção local e isolada na branch `codex/hml-readonly-url-options-20261207`, commit `4f1f628254202ade498fdd230ae5e8b6d131e940`:
+
+- aceita no máximo um `sslmode=require` ou `sslmode=verify-full`;
+- continua forçando `ssl: 'verify-full'` diretamente no cliente PostgreSQL;
+- rejeita qualquer outra opção de URL, repetição de `sslmode`, modo TLS inseguro e fragmento, com códigos sanitizados distintos;
+- adiciona regressões positivas e negativas sem valores reais de secret.
+
+Validação local no código final: suíte completa `4768 PASS / 7 skipped` em 75 arquivos (1 arquivo skipped), typecheck, build, lint e `git diff --check` passaram; `npm audit --audit-level=high` informou zero vulnerabilidades. Isso é evidência local, não CI nem prova de acesso HML. O código permanece local, sem push ou PR funcional: #369 e #382 continuam abertas como as duas PRs funcionais permitidas pela política do repositório. A auditoria real de migrations/ACLs do Supabase segue **NOT RUN / NOT PROVEN**.
+
+Não houve leitura, alteração ou exposição do secret; nenhum novo workflow, conexão ao banco, deploy, restart, migração, provider ou envio foi executado. Após revisão e publicação permitida do guard, uma única execução manual poderá testar o contrato read-only; se o URL continuar fora da allowlist, o resultado deverá permanecer fail-closed com somente a classe sanitizada correspondente.
+
 ## Adendo — revisão de replay terminal da migration 0077
 
 Uma revisão independente adicional encontrou que o wrapper `prepare_daily6_pilot_context` bloqueava a reutilização de `pilot_runs` terminais para novas associações, mas ainda podia aceitar replay idêntico de uma lead já associada mesmo quando `daily6_batches.status` estava terminal. Isso violava o contrato de identidade imutável da preparação; a consequência em envio dependia do caminho chamador, mas o guard SQL próprio era insuficiente.

@@ -125,7 +125,6 @@ export type ProviderCallAccountingEntry = {
 };
 
 const recognizedTimeoutErrorCodes = new Set([
-  'ECONNABORTED',
   'ETIMEDOUT',
   'UND_ERR_BODY_TIMEOUT',
   'UND_ERR_CONNECT_TIMEOUT',
@@ -133,6 +132,7 @@ const recognizedTimeoutErrorCodes = new Set([
 ]);
 
 const recognizedNetworkErrorCodes = new Set([
+  'ECONNABORTED',
   'ECONNREFUSED',
   'ECONNRESET',
   'EHOSTUNREACH',

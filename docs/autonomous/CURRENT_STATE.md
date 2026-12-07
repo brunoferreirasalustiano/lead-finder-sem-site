@@ -1,8 +1,42 @@
 # Lead Finder Brasil — Current Autonomous State
 
-Last reconciled: 2026-12-07T22:15Z.
+Last reconciled: 2026-12-07T22:45Z.
 
-## A1 privilege and transition hardening — 2026-12-07T22:15Z
+## Current checkpoint — A1 global execution fence — 2026-12-07T22:45Z
+
+The A1 containment patch is published only on its dedicated HML-lineage feature branch. The exact source SHA passed CI on PostgreSQL 16 and 17. Independent review accepted the exact diff for global containment, while two broader release-hardening findings remain open. This checkpoint does not authorize a PR, merge, hosted migration, deployment, scheduler/config change, provider call, Gmail call, or commercial send.
+
+```text
+A1_BRANCH=codex/daily6-accepted-reaper-20261207
+A1_VALIDATED_SOURCE_SHA=5fe5302cc2e0f45f42e6482aca202348c7fc9d2c
+A1_CI_RUN=47935045160
+A1_CI=SUCCESS
+A1_POSTGRES16=PASS
+A1_POSTGRES17=PASS
+A1_DENO_CHECK=PASS
+A1_MULTIARCH=SKIPPED
+A1_REVIEW=DELTA_ACCEPTED_EXACT_SHA
+A1_CORE_CONTAINMENT=PASS
+A1_R03=OPEN_DB_CLAIM_TIME_LOWER_BOUND
+A1_O01=OPEN_SERVICE_ROLE_CAN_ADVANCE_WORKFLOW_CLAIMED
+A1_SCOPE=CONTAINMENT_ONLY
+A1_FULL_APPROVAL=PENDING_SCOPE_RECONCILIATION
+A1_RELEASE_READY=false
+A1_FUNCTIONAL_PR_CAP=FULL (#369,#382)
+A1_PR=NOT_OPENED
+HOSTED_MIGRATION=NOT_APPLIED
+RENDER=UNCHANGED
+SUPABASE=UNCHANGED
+PROVIDER_CALLS=0
+GMAIL_CALLS=0
+REAL_EMAILS_SENT=0
+```
+
+`R03` is protected by the Edge natural-slot resolver in the normal path, but the database reservation/claim contract itself does not reject a timestamp earlier than `scheduled_at`. `O01` concerns direct `service_role` status updates that can advance a row to `WORKFLOW_CLAIMED` without the internal claim function; the global fence remains occupied and no such direct call was found in the normal Edge flow. The independent reviewer recommends keeping both findings open and release-blocking, without reopening A1's containment-only scope; resolve them before operational promotion.
+
+The exact CI evidence is [run 47935045160](https://github.com/brunoferreirasalustiano/lead-finder-sem-site/actions/runs/47935045160). The validated source SHA is recorded separately from any later documentation-only commit.
+
+## Historical checkpoint — A1 privilege and transition hardening — 2026-12-07T22:15Z
 
 This local checkpoint extends the append-only global scheduler fence: the migration now explicitly revokes direct INSERT/UPDATE/DELETE/TRUNCATE from PUBLIC and the runtime roles before restoring only the narrowly required `service_role` column updates. No commit, push, PR, hosted migration, Render operation, scheduler/config change, provider call, Gmail call, or commercial send occurred.
 

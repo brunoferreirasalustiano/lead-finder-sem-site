@@ -225,6 +225,20 @@ jobs:
           pg_restore --version | grep -Eq '^pg_restore \(PostgreSQL\) 16\.'
           server_version="$(psql "$DATABASE_URL" -Atqc 'SHOW server_version_num')"
           [[ "$server_version" == 16* ]]
+      - name: Provision Supabase service role before migrations
+        run: |
+          set -Eeuo pipefail
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
+          DO $$
+          BEGIN
+            IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role') THEN
+              CREATE ROLE service_role NOLOGIN BYPASSRLS;
+            ELSE
+              ALTER ROLE service_role NOLOGIN BYPASSRLS;
+            END IF;
+          END
+          $$;
+          SQL
       - name: Apply migrations through the pre-consumer baseline
         shell: bash
         run: |
@@ -232,7 +246,7 @@ jobs:
           while IFS= read -r file; do
             MIGRATION_ONLY_VERSION="${file%.sql}" npm run db:migrate
           done < <(find database/migrations -maxdepth 1 -type f -name '*.sql' -printf '%f\n' | sort | awk '$0 <= "0041_email_delivery_suppression.sql"')
-      - name: Pre-provision existing runtime role before consumer migrations
+      - name: Pre-provision API runtime role before consumer migrations
         run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f database/security/create_lead_finder_api_runtime.sql
       - name: Apply migrations twice to verify version control
         run: npm run db:migrate && npm run db:migrate
@@ -324,6 +338,20 @@ jobs:
         with: { node-version: 22, cache: npm }
       - run: npm ci --no-audit
       - run: npm run build
+      - name: Provision Supabase service role before migrations
+        run: |
+          set -Eeuo pipefail
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
+          DO $$
+          BEGIN
+            IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role') THEN
+              CREATE ROLE service_role NOLOGIN BYPASSRLS;
+            ELSE
+              ALTER ROLE service_role NOLOGIN BYPASSRLS;
+            END IF;
+          END
+          $$;
+          SQL
       - name: Apply migrations through the pre-consumer baseline
         shell: bash
         run: |
@@ -331,7 +359,7 @@ jobs:
           while IFS= read -r file; do
             MIGRATION_ONLY_VERSION="${file%.sql}" npm run db:migrate
           done < <(find database/migrations -maxdepth 1 -type f -name '*.sql' -printf '%f\n' | sort | awk '$0 <= "0041_email_delivery_suppression.sql"')
-      - name: Pre-provision existing runtime role before consumer migrations
+      - name: Pre-provision API runtime role before consumer migrations
         run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f database/security/create_lead_finder_api_runtime.sql
       - name: Confirm PostgreSQL 17 server
         run: |

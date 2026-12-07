@@ -1128,13 +1128,13 @@ try {
     directClaimed.nonce,
     'WORKFLOW_FAILED',
   );
-  assert.equal(directClaimedFailure.code, 'P0001');
+  assert.equal(directClaimedFailure.code, 'P0001', directClaimedFailure.message);
   assert.match(directClaimedFailure.message, /DAILY6_SCHEDULER_FAILURE_AUTHORITY_REQUIRED/u);
   const directClaimedClaim = await updateStatusAsServiceRole(
     directClaimed.nonce,
     'WORKFLOW_CLAIMED',
   );
-  assert.equal(directClaimedClaim.code, 'P0001');
+  assert.equal(directClaimedClaim.code, 'P0001', directClaimedClaim.message);
   assert.match(directClaimedClaim.message, /DAILY6_SCHEDULER_CLAIM_AUTHORITY_REQUIRED/u);
   assert.deepEqual(await statusFor(directClaimed.nonce), {
     status: 'CLAIMED',
@@ -1149,7 +1149,7 @@ try {
     updateStatusAsServiceRole(directClaimed.nonce, 'WORKFLOW_FAILED'),
     reserve(secondary, 55, '16'),
   ]);
-  assert.equal(racedTerminalization.code, 'P0001');
+  assert.equal(racedTerminalization.code, 'P0001', racedTerminalization.message);
   assert.match(racedTerminalization.message, /DAILY6_SCHEDULER_FAILURE_AUTHORITY_REQUIRED/u);
   assert.equal(racedReservation.status, 'GLOBAL_EXECUTION_FENCE_BUSY');
   assert.equal(await activeFenceCount(), 1);
@@ -1176,13 +1176,13 @@ try {
     directAccepted.nonce,
     'WORKFLOW_FAILED',
   );
-  assert.equal(directAcceptedFailure.code, 'P0001');
+  assert.equal(directAcceptedFailure.code, 'P0001', directAcceptedFailure.message);
   assert.match(directAcceptedFailure.message, /DAILY6_SCHEDULER_FAILURE_AUTHORITY_REQUIRED/u);
   const directAcceptedClaim = await updateStatusAsServiceRole(
     directAccepted.nonce,
     'WORKFLOW_CLAIMED',
   );
-  assert.equal(directAcceptedClaim.code, 'P0001');
+  assert.equal(directAcceptedClaim.code, 'P0001', directAcceptedClaim.message);
   assert.match(directAcceptedClaim.message, /DAILY6_SCHEDULER_CLAIM_AUTHORITY_REQUIRED/u);
   assert.equal(await activeFenceCount(), 1);
 
@@ -1190,7 +1190,7 @@ try {
     updateStatusAsServiceRole(directAccepted.nonce, 'WORKFLOW_FAILED'),
     reserve(secondary, 57, '13'),
   ]);
-  assert.equal(racedAcceptedFailure.code, 'P0001');
+  assert.equal(racedAcceptedFailure.code, 'P0001', racedAcceptedFailure.message);
   assert.equal(racedAcceptedReservation.status, 'GLOBAL_EXECUTION_FENCE_BUSY');
   assert.equal(await activeFenceCount(), 1);
 

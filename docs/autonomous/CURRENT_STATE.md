@@ -1,27 +1,31 @@
 # Lead Finder Brasil — Current Autonomous State
 
-Last reconciled: 2026-12-07T23:09Z.
+Last reconciled: 2026-12-07T23:29Z.
 
-## Current checkpoint — A1 direct-transition guard — 2026-12-07T23:09Z
+## Current checkpoint — A1 direct-transition guard CI follow-up — 2026-12-07T23:29Z
 
-The previous A1 source SHA passed CI, but subsequent independent review found that direct `service_role` DML could claim a row or mark it `WORKFLOW_FAILED`, releasing the global fence. That finding supersedes the previous acceptance. A targeted owner-bound transition guard and regression cases are now present locally; they have not yet run against PostgreSQL or CI and are not approved for hosted promotion.
+The prior A1 source SHA passed CI, but independent review found that direct `service_role` DML could claim a row or mark it `WORKFLOW_FAILED`, releasing the global fence. The first attempted owner-bound guard was pushed and its exact-SHA CI failed on PostgreSQL 16 and 17: the direct `CLAIMED -> WORKFLOW_FAILED` assertion received SQLSTATE `42501` instead of the expected guard exception `P0001`. That CI run did not include the database error message, so the precise source of `42501` is not yet proven. The follow-up changes catalog resolution to avoid schema/function visibility lookups and make the integration assertion print the database error if it fails again. Local checks pass, but this follow-up is still uncommitted and has not run against PostgreSQL/CI; it is not approved for hosted promotion.
 
 ```text
 A1_BRANCH=codex/daily6-accepted-reaper-20261207
+A1_LOCAL_HEAD=fd73e59d0e575f23d12af4c5be377011d1d09958
+A1_REMOTE_HEAD=fd73e59d0e575f23d12af4c5be377011d1d09958 (before follow-up commit)
 A1_BASE_VALIDATED_SOURCE_SHA=5fe5302cc2e0f45f42e6482aca202348c7fc9d2c
 A1_BASE_CI_RUN=47935045160 (SUCCESS; prior source SHA only)
-A1_O01=PATCHED_LOCALLY; POSTGRES_INTEGRATION_AND_EXACT_SHA_CI_PENDING
+A1_FIRST_GUARD_CI=47941743818 FAIL (PostgreSQL 16 and 17; direct failure transition returned 42501, expected P0001)
+A1_FOLLOWUP=UNCOMMITTED; pg_catalog namespace/procedure scan plus database-error assertion context
 A1_GUARD=SECURITY_INVOKER; current_user must match claim/finalizer/reaper SECURITY DEFINER owner
 A1_REGRESSIONS=direct claim/failure denied; fence preserved; authorized RPCs and DISPATCH_* result patches retained; concurrency race covered
 A1_STATIC_MIGRATION_TEST=8/8 PASS
 A1_FULL_VITEST=135 files PASS / 1 skipped; 5166 passed / 8 skipped
+A1_COVERAGE=PASS (statements 93.11%; branches 90.40%; functions 94.07%; lines 96.54%)
 A1_TYPECHECK=PASS
 A1_BUILD=PASS
 A1_LINT=PASS
 A1_NPM_AUDIT=0 vulnerabilities
 A1_GIT_DIFF_CHECK=PASS
-A1_POSTGRES_INTEGRATION=NOT RUN (no DATABASE_URL; local PostgreSQL rejected credential-free connection; Docker/psql unavailable)
-A1_PATCH_CI=NOT RUN
+A1_POSTGRES_INTEGRATION=NOT RUN LOCALLY (no authorized local DB; exact follow-up CI pending)
+A1_FOLLOWUP_CI=NOT RUN
 A1_REVIEW=NEW_DELTA_PENDING
 A1_R03=OPEN_DB_CLAIM_TIME_LOWER_BOUND
 A1_RELEASE_READY=false
@@ -35,7 +39,7 @@ GMAIL_CALLS=0
 REAL_EMAILS_SENT=0
 ```
 
-The local guard keeps the trigger `SECURITY INVOKER` and uses catalog-derived owners rather than caller-controlled settings. Direct `service_role` transitions to `WORKFLOW_CLAIMED` and preclaim `WORKFLOW_FAILED` are denied; only the SECURITY DEFINER claim, finalizer, or reaper path can perform their respective transition. The Edge's `DISPATCH_ACCEPTED`, `DISPATCH_REJECTED`, and `DISPATCH_AMBIGUOUS` result updates remain allowed. The new PostgreSQL integration script asserts denied transitions, preserved fence under concurrent reservation, and legitimate function paths; only CI PostgreSQL 16/17 can currently execute those database-level checks.
+The local guard keeps the trigger `SECURITY INVOKER` and uses catalog-derived owners rather than caller-controlled settings. The current local follow-up replaces `to_regprocedure`/`pg_get_userbyid` with an explicit `pg_proc`/`pg_namespace` scan and compares owner OIDs; this is a hypothesis-driven fix for a visibility/authorization lookup failure, not yet a proven root cause. Direct `service_role` transitions to `WORKFLOW_CLAIMED` and preclaim `WORKFLOW_FAILED` must be denied while the global fence remains held. Only the SECURITY DEFINER claim, finalizer, or reaper path may perform its respective transition. The Edge's `DISPATCH_ACCEPTED`, `DISPATCH_REJECTED`, and `DISPATCH_AMBIGUOUS` result updates remain allowed. The integration script tests denied transitions, fence preservation under a concurrent reservation, and authorized function paths; PostgreSQL 16/17 CI is required to validate this follow-up.
 
 `R03` remains a separate release blocker: the database claim RPC lacks its own lower time bound (`now >= scheduled_at`), even though the normal Edge slot resolver enforces natural timing. Do not broaden this targeted A1 patch to R03 without a separate scope review. No hosted migration, Render deployment, scheduler/config change, provider/Gmail call, or commercial send was made.
 

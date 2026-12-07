@@ -74,11 +74,13 @@ describe('Daily-6 global execution fence migration', () => {
     expect(trigger).toContain("'service_role'");
     expect(trigger).toContain("'lead_finder_api_runtime'");
     expect(trigger).toContain("'lead_finder_discovery_runtime'");
-    expect(trigger).toContain("'lead_finder_internal.claim_daily6_scheduler_dispatch(text, uuid)'");
-    expect(trigger).toContain(
-      "'lead_finder_internal.finalize_daily6_scheduler_dispatch(uuid, text)'",
-    );
-    expect(trigger).toContain("'public.reap_daily6_unclaimed_dispatches()'");
+    expect(trigger).toContain("function_schema.nspname = 'lead_finder_internal'");
+    expect(trigger).toContain("function_record.proname = 'claim_daily6_scheduler_dispatch'");
+    expect(trigger).toContain("function_record.proname = 'finalize_daily6_scheduler_dispatch'");
+    expect(trigger).toContain("function_record.proname = 'reap_daily6_unclaimed_dispatches'");
+    expect(trigger).toContain('pg_catalog.pg_proc');
+    expect(trigger).toContain('pg_catalog.pg_namespace');
+    expect(trigger).toContain('pg_catalog.regrole::oid');
     expect(trigger).toContain('DAILY6_SCHEDULER_CLAIM_AUTHORITY_REQUIRED');
     expect(trigger).toContain('DAILY6_SCHEDULER_FAILURE_AUTHORITY_REQUIRED');
     expect(trigger).not.toContain('session_user');

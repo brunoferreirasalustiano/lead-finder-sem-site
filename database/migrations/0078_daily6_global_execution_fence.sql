@@ -99,12 +99,16 @@ BEGIN
                'lead_finder_api_runtime',
                'lead_finder_discovery_runtime'
              )
-             AND current_user = pg_catalog.pg_get_userbyid(function_record.proowner)
+             AND function_record.proowner = (current_user::text)::pg_catalog.regrole::oid
         INTO claim_authority
         FROM pg_catalog.pg_proc AS function_record
-       WHERE function_record.oid = pg_catalog.to_regprocedure(
-         'lead_finder_internal.claim_daily6_scheduler_dispatch(text, uuid)'
-       );
+        JOIN pg_catalog.pg_namespace AS function_schema
+          ON function_schema.oid = function_record.pronamespace
+       WHERE function_schema.nspname = 'lead_finder_internal'
+         AND function_record.proname = 'claim_daily6_scheduler_dispatch'
+         AND function_record.pronargs = 2
+         AND function_record.proargtypes[0] = 'text'::pg_catalog.regtype::oid
+         AND function_record.proargtypes[1] = 'uuid'::pg_catalog.regtype::oid;
 
       IF claim_authority IS DISTINCT FROM TRUE THEN
         RAISE EXCEPTION 'DAILY6_SCHEDULER_CLAIM_AUTHORITY_REQUIRED';
@@ -118,15 +122,22 @@ BEGIN
           'lead_finder_api_runtime',
           'lead_finder_discovery_runtime'
         )
-        AND current_user = pg_catalog.pg_get_userbyid(function_record.proowner)
+        AND function_record.proowner = (current_user::text)::pg_catalog.regrole::oid
       )
         INTO failure_authority
         FROM pg_catalog.pg_proc AS function_record
-       WHERE function_record.oid IN (
-         pg_catalog.to_regprocedure(
-           'lead_finder_internal.finalize_daily6_scheduler_dispatch(uuid, text)'
-         ),
-         pg_catalog.to_regprocedure('public.reap_daily6_unclaimed_dispatches()')
+        JOIN pg_catalog.pg_namespace AS function_schema
+          ON function_schema.oid = function_record.pronamespace
+       WHERE (
+         function_schema.nspname = 'lead_finder_internal'
+         AND function_record.proname = 'finalize_daily6_scheduler_dispatch'
+         AND function_record.pronargs = 2
+         AND function_record.proargtypes[0] = 'uuid'::pg_catalog.regtype::oid
+         AND function_record.proargtypes[1] = 'text'::pg_catalog.regtype::oid
+       ) OR (
+         function_schema.nspname = 'public'
+         AND function_record.proname = 'reap_daily6_unclaimed_dispatches'
+         AND function_record.pronargs = 0
        );
 
       IF failure_authority IS DISTINCT FROM TRUE THEN

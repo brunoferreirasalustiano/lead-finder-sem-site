@@ -1,27 +1,26 @@
 # Estado operacional consolidado
 
-## Estado revalidado — 2026-12-06
+## Estado revalidado — 2026-12-07
 
-Este bloco é a fonte atual. O snapshot histórico começa abaixo e não representa o runtime vigente.
+Este bloco é a fonte atual. O snapshot de 2026-12-06 e os registros anteriores começam abaixo e não representam o runtime vigente.
 
 | Item | Estado comprovado |
 |---|---|
-| Main | ceca4649ce091c3bf0272b78faa296a8babd3102 |
-| HML branch | bec6b8a25f811338c62fe86562dfb1d3f5e551d6 |
+| Main | 59b1ba13202cf17a2646541e8f61350c0f96e07a |
+| HML branch | 00edee1bde1ba815ae32920ecf12732fe2a2b098 |
 | Render HML live | 163b6aae13d749387c6834da100b1d149b7c01b6 |
-| Scheduler pin | 5dcd58f33d47768259e95e5c289e2e1a8a72697d |
-| Slots naturais mais recentes | runs 47647465275 (09:07), 47671067070 (13:07) e 47689444110 (16:07 BRT) pararam fail-closed no gate de pin; discovery/provider/Gmail skipped |
-| Readiness | GET `/health/ready` por volta de 2026-12-06T23:19Z respondeu HTTP 200, sem SHA na resposta. Permanecem as observações anteriores de timeout em 20–25 s; um probe bem-sucedido não prova cold-start confiável nem identifica o SHA runtime. Logs/eventos/métricas Render não correlacionaram os probes; causa e SHA runtime NOT_PROVEN |
-| Runs históricos com run-slot PASS | 35509714246 (2026-09-20) e 35886490177 (2026-09-23) concluíram success e registraram `DAILY6_NATIVE_SLOT=PASS`; como o contrato permitia BLOCKED e não há contagem/Gmail SENT/ledger nos logs, emails enviados ou zero envios = NOT_PROVEN |
-| Correção do pin e validador terminal | PR #369, head `b3a73f33a52f9c0172d7b127775cabc29527ad0e`; separa SHA Render `163b6aa` e branch HML `bec6b8a`, verifica ancestry, rejeita resultado `BLOCKED`/inconsistente antes de `PASS` e omite o mapa `rejectionReasons`; CI exato `47709211589` 6/6 PASS, smoke descartável `47709211580` PASS; Draft, não mergeada/deployada |
-| Classificação de falha de fonte e política de retry | PR #377, HEAD `fd9d50fba3042f019848035a711fa570277ee7c9`; reconhece timeout/rede, classifica erro desconhecido como `UNKNOWN` não retryable e faz os três adapters respeitarem `retryable=false`; CI `47714347135` 7/7 PASS; Draft, não mergeada/deployada; causa histórica de `INVALID_SOURCE_RESPONSE` segue NOT_PROVEN |
-| Auditoria documental | PR #381; HEAD anterior à presente atualização `273f15e16a68f77ba7cf0247b2d3f4e9f70f0a29`, CI `47711407329` 6/6 PASS; esta reconciliação exige CI próprio no novo HEAD; Draft e sem efeito no runtime |
-| Supabase migrations/ACL/scheduler | NOT_PROVEN nesta revalidação; sem conector Supabase disponível |
-| Autorização comercial | último timestamp conhecido expirou em 2026-09-25T17:22:29Z; não renovada |
+| Pin do scheduler em `main` | `5dcd58f33d47768259e95e5c289e2e1a8a72697d` ainda antigo; PR #369 Draft propõe pins separados `163b6aa` (Render operacional) e `00edee1` (branch HML). O gate atual deve falhar fechado. |
+| PR #377 | Mergeada somente no branch HML em `00edee1bde1ba815ae32920ecf12732fe2a2b098`; CI pós-merge `47781083234` success; não implantada no Render. |
+| PR #369 | Draft, HEAD `d6857a4fdc951aa298a243f4f03c291cc57d75d0`; CI `47784858978` queued e deployment-smoke `47784859075` in progress na última leitura. Escopo por etapa para secrets, reconciliação read-only de estado parcial e aposentadoria do workflow legado; sem deploy/dispatch. |
+| PR #382 | Draft, HEAD `721f4e4a765f80e0a9464b14b12c9b4dedf4a061`; CI `47783887708` success; ajuste isolado no helper LQI, sem caller produtivo encontrado. |
+| Readiness | Probe anterior GET `/health/ready` expirou após 20 s (HTTP 0). Não repetido nesta revalidação; resultado atual e chegada da requisição à app NOT_PROVEN. |
+| Runs naturais e envios | Esta etapa não reabriu logs históricos nem Gmail/Supabase; não declarar envio real nem zero envios além do escopo desta auditoria. |
+| Supabase migrations/ACL/scheduler | NOT_PROVEN nesta revalidação; nenhuma consulta/escrita de banco foi realizada neste ciclo. |
+| Autorização comercial | último timestamp conhecido expirou em 2026-09-25T17:22:29Z; variáveis atuais não lidas nem renovadas; envios bloqueados. |
 | Deploy, migration hosted, provider ou Gmail nesta auditoria | NOT_RUN |
 | Outreach real | NO-GO |
 
-Para evidências, riscos e sequência, consulte [auditoria de 06/12/2026](audits/2026-12-06/AUDIT_REPORT.md), [registro de findings](audits/2026-12-06/FINDINGS_REGISTER.md) e [GO/NO-GO](audits/2026-12-06/GO_NO_GO_REPORT.md).
+Para evidências, riscos e sequência, consulte a [revalidação de 07/12/2026](audits/2026-12-07/AUDIT_UPDATE.md), a [auditoria de 06/12/2026](audits/2026-12-06/AUDIT_REPORT.md), o [registro de findings](audits/2026-12-06/FINDINGS_REGISTER.md) e [GO/NO-GO](audits/2026-12-06/GO_NO_GO_REPORT.md).
 
 ## Snapshot histórico — 2026-07-30
 

@@ -57,3 +57,35 @@ Em 2026-12-07, a worktree `codex/hml-fail-closed-send-stop-20261206` contém uma
 - O código está em worktree suja, baseada no commit local `9fdef9a`; ela está 8 commits à frente e 1 atrás da branch HML remota. O remoto observado é `00edee1` e termina em migration `0075`; não contém `0076`/`0077`. Um `git merge-tree --write-tree` dos commits já registrados não apontou conflito textual, mas os arquivos não commitados não fizeram parte da simulação e compatibilidade semântica continua pendente.
 
 O patch não foi copiado, commitado, publicado ou aplicado. A migration `0077` depende da reconciliação da sequência HML, de testes PostgreSQL descartáveis aplicando-a duas vezes, revisão independente de SECURITY DEFINER/ordem de locks e CI no HEAD exato. Não remover o bloqueio atual de elegibilidade nem habilitar envio para compensar F-023.
+
+## Adendo — replay de batch terminal
+
+Uma revisão independente adicional encontrou que o wrapper `prepare_daily6_pilot_context` bloqueava a reutilização de `pilot_runs` terminais para novas associações, mas ainda podia aceitar replay idêntico de uma lead já associada mesmo quando `daily6_batches.status` estava terminal. Isso violava o contrato de identidade imutável da preparação; a consequência em envio dependia do caminho chamador, mas o guard SQL próprio era insuficiente.
+
+Correção local, ainda não publicada:
+
+- Após bloquear e validar a identidade do batch, o wrapper aceita somente `PENDING`/`RUNNING`; `COMPLETED`/`FAILED`/`BLOCKED` retorna `DAILY6_BATCH_ALREADY_TERMINAL`, e status inesperado falha fechado.
+- O teste estático verifica a ordem do guard antes de qualquer lookup de `pilot_runs`.
+- O teste de integração rollback-only prepara e reproduz uma lead, marca o batch `COMPLETED`, exige rejeição do replay e confere que run/review permanecem únicos e sem ledger/tentativa de envio.
+- O guard do harness local normaliza os colchetes IPv6 retornados por `URL.hostname`, permitindo `::1` sem ampliar a allowlist além de loopback.
+- Revalidação local após a correção: build, typecheck, lint, 15/15 testes focados, suíte completa (134 arquivos; 5.154 PASS; 8 skipped), Prettier nos dois arquivos TypeScript e teste direto do guard IPv6 passaram.
+- PostgreSQL integration permanece **NOT RUN** (sem `DATABASE_URL` local e sem Docker). A regressão SQL real, aplicação dupla, privilégios efetivos e concorrência não estão provados.
+- A correção permanece apenas na worktree local suja baseada em `9fdef9a`; não foi commitada, aberta em PR, enviada ao CI, aplicada em HML nem implantada. Nenhum banco hospedado, provider, Gmail, discovery ou envio foi acionado.
+
+Esse finding reforça a decisão **NO-GO**: não promover 0077 nem habilitar o caminho até reconciliar a linhagem 0076→0077 e executar integração em PostgreSQL descartável com duas aplicações da migration, ACL e rollback verificados.
+
+## Adendo — revisão de replay terminal da migration 0077
+
+Uma revisão independente adicional encontrou que o wrapper `prepare_daily6_pilot_context` bloqueava a reutilização de `pilot_runs` terminais para novas associações, mas ainda podia aceitar replay idêntico de uma lead já associada mesmo quando `daily6_batches.status` estava terminal. Isso violava o contrato de identidade imutável da preparação; a consequência em envio dependia do caminho chamador, mas o guard SQL próprio era insuficiente.
+
+Correção local, ainda não publicada:
+
+- Após bloquear e validar a identidade do batch, o wrapper aceita somente `PENDING`/`RUNNING`; `COMPLETED`/`FAILED`/`BLOCKED` retorna `DAILY6_BATCH_ALREADY_TERMINAL`, e status inesperado falha fechado.
+- O teste estático verifica a ordem do guard antes de qualquer lookup de `pilot_runs`.
+- O teste de integração rollback-only agora prepara e reproduz uma lead, marca o batch `COMPLETED`, exige rejeição do replay e confere que run/review permanecem únicos e sem ledger/tentativa de envio.
+- O guard do harness local também normaliza os colchetes IPv6 retornados por `URL.hostname`, permitindo `::1` sem ampliar a allowlist além de loopback.
+- Revalidação local após a correção: build, typecheck, lint, 15/15 testes focados, suíte completa (134 arquivos; 5.154 PASS; 8 skipped), Prettier nos dois arquivos TypeScript e teste direto do guard IPv6 passaram.
+- PostgreSQL integration permanece **NOT RUN** (sem `DATABASE_URL` local e sem Docker). A regressão SQL real, aplicação dupla, privilégios efetivos e concorrência não estão provados.
+- A correção permanece apenas na worktree local suja baseada em `9fdef9a`; não foi commitada, aberta em PR, enviada ao CI, aplicada em HML nem implantada. Nenhum banco hospedado, provider, Gmail, discovery ou envio foi acionado.
+
+Esse finding reforça a decisão **NO-GO**: não promover 0077 nem habilitar o caminho até reconciliar a linhagem 0076→0077 e executar integração em PostgreSQL descartável com duas aplicações da migration, ACL e rollback verificados.

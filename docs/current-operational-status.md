@@ -1,6 +1,6 @@
 # Estado operacional consolidado
 
-## Estado revalidado — 2026-12-07
+## Estado revalidado — 2026-12-07T17:07Z
 
 Este bloco é a fonte atual. O snapshot de 2026-12-06 e os registros anteriores começam abaixo e não representam o runtime vigente.
 
@@ -12,12 +12,14 @@ Este bloco é a fonte atual. O snapshot de 2026-12-06 e os registros anteriores 
 | Render HML live | `163b6aae13d749387c6834da100b1d149b7c01b6`, deploy `dep-db4esnrtqb8s73f1t710`, `LIVE`; serviço `free`, branch HML, `autoDeploy=no`, health-check configurado em `/health/ready` |
 | Pin do scheduler em `main` | `EXPECTED_OPERATIONAL_SHA=5dcd58f33d47768259e95e5c289e2e1a8a72697d`; diverge do Render live `163b6aa`. PR #369 Draft separa o SHA do artefato operacional (`163b6aa`) do pin da branch HML (`00edee1`). O gate atual em `main` deve falhar fechado. |
 | PR #377 | Mergeada somente no branch HML em `00edee1bde1ba815ae32920ecf12732fe2a2b098`; CI pós-merge `47781083234` success; não implantada no Render. |
-| PR #369 | Draft, HEAD `e5eea0e4bffb5d89563ba506043dec9c386d529f`; CI exato `47819253758` (6 jobs PASS) e deployment-smoke `47819253709` PASS. Ainda sem revisão independente do HEAD atual; thread P2 sobre fila finita/dispatch não iniciado permanece aberta. |
-| PR #381 | Draft. O commit documental anterior `4f0f6921e64fe0e708fedcf9eba607befd2df566` teve CI `47824356336` success; esta atualização acrescenta o run natural e exige CI no novo HEAD. |
-| PR #382 | Draft, HEAD `721f4e4a765f80e0a9464b14b12c9b4dedf4a061`; CI `47783887708` success; ajuste isolado no helper LQI, sem caller produtivo encontrado. |
-| Readiness | Uma leitura de `/health/ready` expirou após 15 s sem bytes; depois, GET `/health` retornou 200 em 0,436 s e GET `/health/ready` retornou 200 em 1,562 s. Readiness passou nessa amostra aquecida; causa do timeout inicial, estabilidade a frio e SHA servido permanecem NOT_PROVEN. As consultas Render de request logs não retornaram linhas correlacionadas e não provam que as chamadas não chegaram à app. |
+| PR #369 | Draft, HEAD `e83d173309324eb76a0951ae203c7d6bb01ac70f`; CI exato `47858684455` com 7 checks success e 1 skipped; deployment smoke `47858684479` success. Continua bloqueada para promoção: revisão de segurança formal pendente e risco P2 de dispatch aceito que não inicia/cancela antes do runner, sem finalizador in-workflow. |
+| PR #381 | Draft, HEAD `d4e6f97a58a2bb21c0137a5a2b422b1793aee70e`; CI desse HEAD tem 6/6 checks success. Este adendo exige nova CI após atualização documental. |
+| PR #382 | Draft, HEAD `e6d0eaccb234a9e756e2d40ffadabcfda5db89d7`; CI `47851190794` success; helper LQI isolado, sem caller produtivo encontrado na main/HML revisadas. |
+| Readiness | Probe mais recente: GET `/health/ready` sem status HTTP após 20,135 s (HTTP 000); depois, GET `/health` respondeu 200 em 408 ms, mas isso não comprova readiness. Uma amostra anterior de readiness aquecida retornou 200 em 1,562 s; a causa do timeout e a estabilidade a frio continuam NOT_PROVEN. Logs/eventos Render consultados não correlacionaram as chamadas e também omitiram um `/health` conhecido como 200, portanto ausência de log não prova não chegada. |
+| Scheduler | A definição de `main` contém somente `workflow_dispatch` para o dispatcher (sem trigger `schedule`); a API do GitHub relata o workflow como active porque o dispatch manual continua registrado. O estado atual do cron/flag/settings Supabase não foi lido e permanece NOT_PROVEN. |
 | Slot natural mais recente | Run `47816777319`, `workflow_dispatch`, actor `lfb-daily6-hml-scheduler[bot]`, tentativa 1, `2026-12-07 12:07:15Z` (09:07:15 BRT), main SHA `59b1ba1`; falhou no gate de branch/pin. Auth, readiness, discovery, worker e run-slot foram pulados. O finalizador rodou; o código mapeia job failure para `WORKFLOW_FAILED`, mas a linha do banco não foi relida. Provider/Gmail não rodaram neste slot. |
 | Supabase migrations/ACL/scheduler | NOT_PROVEN: o workflow read-only observado falhou em `TARGET_CHECK / URL_OPTIONS_PRESENT` antes da conexão; não prova ausência de migrations nem configuração atual. Nenhuma consulta direta ao Supabase está disponível nesta sessão. |
+| Reaper de dispatch órfão | Patch local não publicado na worktree HML `codex/daily6-accepted-reaper-20261207`, baseado em `00edee1`; migration candidata `0076` e reconciliador terminalizam somente `DISPATCH_ACCEPTED` expirado, sem redispatch. Testes PostgreSQL anteriores foram locais/históricos, não rerun nesta reconciliação; CI exato e revisão ainda não executados. Não aplicado em Supabase nem implantado. |
 | Autorização comercial | Último timestamp conhecido expirou em `2026-09-25T17:22:29Z`; estado atual não foi lido nem renovado. Não habilitar execução por inferência. |
 | Backup/restore | CI `restore-compose` cobre Postgres efêmero/migrations, não backup/restore real. O export custom grava direto no destino sem staging atômico/checksum; o import exige confirmação, mas não valida programaticamente banco vazio/descartável. Nenhum restore foi executado. |
 | Deploy, migration hosted, provider, discovery ou Gmail nesta auditoria | NOT_RUN |

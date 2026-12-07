@@ -1,10 +1,63 @@
 # Lead Finder Brasil — Current Autonomous State
 
-Last reconciled: 2026-12-07T16:59:54Z.
+Last reconciled: 2026-12-07T19:32:03Z.
 
-## Current reconciliation — 2026-12-07
+## Current reconciliation — 2026-12-07T19:32Z
 
-This block is the authoritative current state. The sections below are a preserved historical snapshot from 2026-08-13 and must not be treated as current evidence.
+This checkpoint supersedes the 16:59Z snapshot immediately below. It is based on current Git refs, GitHub PR/check metadata, the exact CI run for the reaper commit, and point-in-time read-only Render health probes. Hosted database and scheduler settings were not rechecked in this pass.
+
+```text
+REPO=brunoferreirasalustiano/lead-finder-sem-site
+MAIN_SHA=59b1ba13202cf17a2646541e8f61350c0f96e07a
+HML_BRANCH=hml/render-supabase-plan-b
+HML_BRANCH_HEAD=00edee1bde1ba815ae32920ecf12732fe2a2b098
+MAIN_HML_MERGE_BASE=414684237f38b7e6d0131b37a50558db2cdcb6b7 (131 main-only / 372 HML-only commits)
+MAIN_MIGRATION_TIP=0028
+HML_MIGRATION_TIP=0075 (last observed; hosted registry not rechecked in this pass)
+MIGRATION_0076_0077=FEATURE_BRANCH_ONLY; NO HOSTED APPLICATION PERFORMED
+
+LOCAL_BRANCH=codex/daily6-accepted-reaper-20261207
+LATEST_TESTED_CODE_HEAD=b20b007064a640d6f36236b2c2317fe15873d769
+FEATURE_BRANCH_HML_DELTA=8 AHEAD / 0 BEHIND (seven listed commits plus this current-state documentation checkpoint)
+FEATURE_BRANCH_COMMITS_BEFORE_CHECKPOINT=d6c054f,54e43c9,a92b4f9,e3de632,76082d7,6067b03,b20b007
+LATEST_PATCH=identity/date/hour/minute guard in migration 0076 reaper and integration/static regression tests
+LATEST_PATCH_CI_RUN=47898753232 (SUCCESS on exact code HEAD b20b007; integration, restore-compose, oracle-vps validation, PostgreSQL 17 migration preflight, PII contracts, supabase-render validation PASS; multiarch SKIPPED for workflow_dispatch; this checkpoint changes documentation only)
+LATEST_LOCAL_VALIDATION=FULL_VITEST_5150_PASS_8_SKIPPED;TYPECHECK_PASS;LINT_PASS;BUILD_PASS;NPM_AUDIT_0_HIGH_VULNERABILITIES;DIFF_CHECK_PASS
+LATEST_TARGETED_TEST=REAPER_MIGRATION_5_PASS
+POSTGRES_INTEGRATION=CI_PASS; local PostgreSQL unavailable for the final revision
+
+RENDER_SERVICE=lead-finder-api-hml
+RENDER_DEPLOY_ID=dep-db4esnrtqb8s73f1t710 (last observed live)
+RENDER_SHA=163b6aae13d749387c6834da100b1d149b7c01b6 (last observed; not re-deployed in this sequence)
+HML_RENDERED_CODE_SHA=163b6aae13d749387c6834da100b1d149b7c01b6
+SCHEDULER_EXPECTED_OPERATIONAL_SHA=5dcd58f33d47768259e95e5c289e2e1a8a72697d
+HML_BRANCH_RENDER_SCHEDULER_SHA_MATCH=FAIL (00edee1 != 163b6aa != 5dcd58f)
+HEALTH=GET /health HTTP 200, 0.443s (point-in-time, 2026-12-07)
+READINESS=GET /health/ready HTTP 200, 1.581s (point-in-time, 2026-12-07)
+READINESS_TIMEOUT_HISTORY=one earlier GET had no HTTP response after ~20s; root cause NOT_PROVEN
+HOSTED_SUPABASE_MIGRATIONS_ACL=NOT RECHECKED; no HML DB mutation performed
+
+PR_369=OPEN_DRAFT; exact-head CI PASS (47858684455); deployment-smoke PASS (47858684479); latest code review had no major findings; security-review state NOT PROVEN; owner review gate says reconcile its base/SHA and accurately bound its stateful collect/worker/egress behavior before promotion
+PR_382=OPEN_DRAFT; exact-head CI PASS (47851190794); automated code review no major findings; no production caller found for LQI helper; formal approval absent
+PR_381=OPEN_DRAFT_DOCUMENTATION
+OPEN_FUNCTIONAL_PR_COUNT=2
+FUNCTIONAL_PR_CAP=2
+PR_CAPACITY=FULL; no new functional PR opened
+
+INVALID_SOURCE_RESPONSE_ROOT_CAUSE=NOT_PROVEN
+PROVIDER_CALLS=0 (this sequence)
+GMAIL_CALLS=0 (this sequence)
+REAL_EMAILS_SENT=0 (this sequence)
+HML_PRODUCTION_CONFIG_OR_DATABASE_CHANGES=NONE
+DAILY6_AUTH_OR_SCHEDULER_RECONFIGURATION=NOT RUN
+DAILY6_READY=NO
+AUTOMATIC_DAILY6_PROVEN=NO
+NEXT_GATE=review all seven feature-branch commits as one diff; resolve existing PR gates/capacity; preserve SHA and migration lineage; only then consider exact-SHA promotion under documented gates
+```
+
+## Historical checkpoint — 2026-12-07T16:59Z
+
+This is the prior checkpoint. The sections below remain a preserved historical snapshot from 2026-08-13 and must not be treated as current evidence.
 
 ```text
 REPO=brunoferreirasalustiano/lead-finder-sem-site

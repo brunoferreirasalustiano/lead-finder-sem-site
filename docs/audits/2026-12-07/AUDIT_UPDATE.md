@@ -87,6 +87,30 @@ Correção local, ainda não publicada:
 
 Esse finding reforça a decisão **NO-GO**: não promover 0077 nem habilitar o caminho até reconciliar a linhagem 0076→0077 e executar integração em PostgreSQL descartável com duas aplicações da migration, ACL e rollback verificados.
 
+## Adendo — revalidação read-only após o HEAD mais recente
+
+Esta seção supersede referências anteriores, no mesmo relatório, ao HEAD atual da PR #369 e ao último resultado de readiness. Os registros anteriores permanecem como histórico.
+
+- Refs confirmadas: `main=59b1ba13202cf17a2646541e8f61350c0f96e07a`; HML `00edee1bde1ba815ae32920ecf12732fe2a2b098`; Render LIVE `163b6aae13d749387c6834da100b1d149b7c01b6`, deploy `dep-db4esnrtqb8s73f1t710`; serviço HML `free`, branch `hml/render-supabase-plan-b`, `autoDeploy=no`.
+- O `EXPECTED_OPERATIONAL_SHA` em `main` continua `5dcd58f33d47768259e95e5c289e2e1a8a72697d`, diferente do Render live. O gate deve falhar fechado. A branch HML contém o SHA live como ancestral, mas avançou além dele; não promover a branch inteira sem reconciliação.
+- PR #369 está Draft e aberta no HEAD `e5eea0e4bffb5d89563ba506043dec9c386d529f`; CI exato `47819253758` (6/6 jobs PASS) e deployment-smoke `47819253709` PASS. O CI valida código/harness, não deploy ou HML. A revisão P2 de concorrência segue não resolvida: a fila `queue: max` é finita; overflow/cancelamento antes do início pode deixar dispatch aceita sem finalizador. Não há evidência de ocorrência; manter Draft.
+- Readiness: uma chamada GET `/health/ready` expirou aos 15,006 s, HTTP 000/sem bytes; em seguida GET `/health` retornou 200 em 0,436 s e GET `/health/ready` retornou 200 em 1,562 s. Isso prova readiness somente na amostra posterior ao liveness; não identifica a causa do timeout, não prova comportamento cold-start reproduzível e não informa o SHA servido.
+- Consultas de request logs do serviço para `/health` e `/health/ready` nas janelas consultadas retornaram zero linhas. Isso não demonstra que as requisições não chegaram ao processo nem permite atribuir timeout a Render, rede, banco ou aplicação.
+- Lineage: HML está 372 commits à frente e 131 atrás de `main` (merge-base `414684237f38b7e6d0131b37a50558db2cdcb6b7`). `main` tem 28 migrations e HML 77; as 28 de `main` aparecem em HML com blobs idênticos, mais 49 HML-only. Os prefixos `0027` e `0028` se repetem em arquivos diferentes; o runner registra nome completo sem `.sql`, então colisão de chave não foi demonstrada. Não fazer merge ou renumeração automática. `schema.ts` declara 30 tabelas em `main` e 32 em HML, sem representar todo o schema SQL.
+- Supabase: nenhum conector de leitura está disponível nesta sessão. O workflow `hml-readonly-database-audit` observado anteriormente parou no guard `TARGET_CHECK / URL_OPTIONS_PRESENT`, antes de conectar. Migrations registradas, ACLs, flags, cron e autorização atuais permanecem NOT_PROVEN; esse erro não prova ausência nem falha de credenciais.
+- Issue #225 continua aberta. `main` não contém o gate de supressão global pré-contato observado apenas nas migrations HML `0048`/`0049`; `upsertContact` em `main` não consulta ledger global. A implementação HML não prova estado hospedado e não pode ser copiada cegamente devido à divergência de migrations.
+- Issue #365 permanece aberta embora as correções #366/#367 estejam na linhagem HML; o Render continua no ancestral `163b6aa`, então a correção não está live. Issue #134 continua aberta; o snapshot antigo de FKs sem índice não substitui `EXPLAIN` atual.
+- Backup/restore: o CI `restore-compose` testa PostgreSQL efêmero/migrations, não recuperação de backup real. O export custom grava diretamente no destino sem staging atômico/checksum; o import exige confirmação, mas não valida por código que o destino é descartável/vazio. O restore da stack usa `pg_restore --clean --if-exists` e exige confirmação; nenhum restore foi executado.
+- Nenhum dispatch, provider, banco hosted, migration, deploy, restart, Gmail, WhatsApp ou envio comercial foi realizado nesta revalidação.
+
+## Bloqueios seguintes
+
+1. Manter outreach em NO-GO até corrigir o pin em `main`; PR #369 ainda requer revisão independente do HEAD atual e decisão arquitetural sobre fila finita e dispatches que nunca iniciam.
+2. Corrigir o guard do workflow de auditoria read-only por allowlist explícita de opções TLS seguras, sem remover validação de projeto/host/role; depois executar somente leitura de catálogo.
+3. Reconciliar migrations por conteúdo e registry, não por prefixo. Não promover/aplicar migrations sem sequência revisada, backup validado, aplicação dupla, ACL e rollback testados.
+4. Resolver #225 antes de outreach no runtime `main`, preservando os gates de opt-out/bounce e validando ACL/trigger em PostgreSQL descartável.
+5. Reforçar export/import/restore com staging atômico, checksum, validação de alvo descartável e teste integral de restauração, sem tocar banco hospedado.
+
 ## Adendo — bloqueio do harness de auditoria read-only do Supabase
 
 Em 2026-12-07, a leitura dos metadados do workflow `hml-readonly-database-audit.yml` confirmou que ele é manual (`workflow_dispatch`), limita-se à branch `main`, pede apenas `contents: read` e usa o secret `HML_DATABASE_URL` somente na etapa de auditoria. Não foi disparado um novo workflow nesta investigação.

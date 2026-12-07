@@ -8,16 +8,19 @@ Este bloco é a fonte atual. O snapshot de 2026-12-06 e os registros anteriores 
 |---|---|
 | Main | 59b1ba13202cf17a2646541e8f61350c0f96e07a |
 | HML branch | 00edee1bde1ba815ae32920ecf12732fe2a2b098 |
-| Render HML live | 163b6aae13d749387c6834da100b1d149b7c01b6 |
-| Pin do scheduler em `main` | `5dcd58f33d47768259e95e5c289e2e1a8a72697d` ainda antigo; PR #369 Draft propõe pins separados `163b6aa` (Render operacional) e `00edee1` (branch HML). O gate atual deve falhar fechado. |
+| Linhagem de migrations | `main`: 28 arquivos SQL; HML: 77. Todos os 28 arquivos de `main` existem em HML com blob idêntico; HML contém 49 adicionais. As branches divergiram (HML +372/−131; merge base `4146842`). Prefixos `0027` e `0028` repetem-se com nomes distintos em HML. |
+| Render HML live | `163b6aae13d749387c6834da100b1d149b7c01b6`, deploy `dep-db4esnrtqb8s73f1t710`, `LIVE`; serviço `free`, branch HML, `autoDeploy=no`, health-check configurado em `/health/ready` |
+| Pin do scheduler em `main` | `EXPECTED_OPERATIONAL_SHA=5dcd58f33d47768259e95e5c289e2e1a8a72697d`; diverge do Render live `163b6aa`. PR #369 Draft separa o SHA do artefato operacional (`163b6aa`) do pin da branch HML (`00edee1`). O gate atual em `main` deve falhar fechado. |
 | PR #377 | Mergeada somente no branch HML em `00edee1bde1ba815ae32920ecf12732fe2a2b098`; CI pós-merge `47781083234` success; não implantada no Render. |
-| PR #369 | Draft (gate de revisão independente e linhagem HML/deploy/pin pendentes), HEAD `45cdb5602c5d2c67bc8261c23ed6ca00c042e535`; CI `47786241958` e deployment-smoke `47786241824` concluídos com sucesso. Escopo por etapa para secrets (incluindo bearer dos preflights), reconciliação read-only de estado parcial e aposentadoria do workflow legado; sem deploy/dispatch. |
+| PR #369 | Draft, HEAD `e5eea0e4bffb5d89563ba506043dec9c386d529f`; CI exato `47819253758` (6 jobs PASS) e deployment-smoke `47819253709` PASS. Ainda sem revisão independente do HEAD atual; thread P2 sobre fila finita/dispatch não iniciado permanece aberta. |
+| PR #381 | Draft, HEAD `2436e425801e6f5ae8f2805c81bda2bce5139266`; CI exato anterior `47813672656` success. Esta atualização exige CI novo. |
 | PR #382 | Draft, HEAD `721f4e4a765f80e0a9464b14b12c9b4dedf4a061`; CI `47783887708` success; ajuste isolado no helper LQI, sem caller produtivo encontrado. |
-| Readiness | Uma leitura GET `/health/ready` neste turno expirou após 20 s (`HTTP_STATUS=0`); sem retry. Prontidão atual e chegada da requisição à app NOT_PROVEN. |
+| Readiness | Uma leitura de `/health/ready` expirou após 15 s sem bytes; depois, GET `/health` retornou 200 em 0,436 s e GET `/health/ready` retornou 200 em 1,562 s. Readiness passou nessa amostra aquecida; causa do timeout inicial, estabilidade a frio e SHA servido permanecem NOT_PROVEN. As consultas Render de request logs não retornaram linhas correlacionadas e não provam que as chamadas não chegaram à app. |
 | Runs naturais e envios | Esta etapa não reabriu logs históricos nem Gmail/Supabase; não declarar envio real nem zero envios além do escopo desta auditoria. |
-| Supabase migrations/ACL/scheduler | NOT_PROVEN nesta revalidação; nenhuma consulta/escrita de banco foi realizada neste ciclo. |
-| Autorização comercial | último timestamp conhecido expirou em 2026-09-25T17:22:29Z; variáveis atuais não lidas nem renovadas; envios bloqueados. |
-| Deploy, migration hosted, provider ou Gmail nesta auditoria | NOT_RUN |
+| Supabase migrations/ACL/scheduler | NOT_PROVEN: o workflow read-only observado falhou em `TARGET_CHECK / URL_OPTIONS_PRESENT` antes da conexão; não prova ausência de migrations nem configuração atual. Nenhuma consulta direta ao Supabase está disponível nesta sessão. |
+| Autorização comercial | Último timestamp conhecido expirou em `2026-09-25T17:22:29Z`; estado atual não foi lido nem renovado. Não habilitar execução por inferência. |
+| Backup/restore | CI `restore-compose` cobre Postgres efêmero/migrations, não backup/restore real. O export custom grava direto no destino sem staging atômico/checksum; o import exige confirmação, mas não valida programaticamente banco vazio/descartável. Nenhum restore foi executado. |
+| Deploy, migration hosted, provider, discovery ou Gmail nesta auditoria | NOT_RUN |
 | Outreach real | NO-GO |
 
 Para evidências, riscos e sequência, consulte a [revalidação de 07/12/2026](audits/2026-12-07/AUDIT_UPDATE.md), a [auditoria de 06/12/2026](audits/2026-12-06/AUDIT_REPORT.md), o [registro de findings](audits/2026-12-06/FINDINGS_REGISTER.md) e [GO/NO-GO](audits/2026-12-06/GO_NO_GO_REPORT.md).

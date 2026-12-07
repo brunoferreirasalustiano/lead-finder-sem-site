@@ -124,16 +124,54 @@ export type ProviderCallAccountingEntry = {
   retryAfterSeconds?: number;
 };
 
+const recognizedTimeoutErrorCodes = new Set([
+  'ETIMEDOUT',
+  'UND_ERR_BODY_TIMEOUT',
+  'UND_ERR_CONNECT_TIMEOUT',
+  'UND_ERR_HEADERS_TIMEOUT',
+]);
+
+const recognizedNetworkErrorCodes = new Set([
+  'ECONNABORTED',
+  'ECONNREFUSED',
+  'ECONNRESET',
+  'EHOSTUNREACH',
+  'EAI_AGAIN',
+  'ENETUNREACH',
+  'ENOTFOUND',
+  'UND_ERR_SOCKET',
+]);
+
+const hasRecognizedErrorCode = (error: unknown, codes: ReadonlySet<string>): boolean => {
+  const seen = new Set<object>();
+  let current: unknown = error;
+
+  for (let depth = 0; depth < 4; depth += 1) {
+    if (typeof current !== 'object' || current === null || seen.has(current)) return false;
+    seen.add(current);
+    const cause = current as { code?: unknown; cause?: unknown };
+    if (typeof cause.code === 'string' && codes.has(cause.code.toUpperCase())) return true;
+    current = cause.cause;
+  }
+
+  return false;
+};
+
 export const classifyTransportFailure = (
   error: unknown,
   failureStage: SourceFailureStage,
-): SourceFailureDiagnosticInput => ({
-  failureStage,
-  failureReason: error instanceof Error && ['AbortError', 'TimeoutError'].includes(error.name)
-    ? 'TIMEOUT'
-    : 'NETWORK_ERROR',
-  retryable: true,
-});
+): SourceFailureDiagnosticInput => {
+  const timedOut =
+    (error instanceof Error && ['AbortError', 'TimeoutError'].includes(error.name))
+    || hasRecognizedErrorCode(error, recognizedTimeoutErrorCodes);
+  const networkFailure = !timedOut && hasRecognizedErrorCode(error, recognizedNetworkErrorCodes);
+
+  return {
+    failureStage,
+    failureReason: timedOut ? 'TIMEOUT' : networkFailure ? 'NETWORK_ERROR' : 'UNKNOWN',
+    retryable: timedOut || networkFailure,
+  };
+};
 
 const isJsonSyntaxError = (error: unknown): boolean => error instanceof SyntaxError;
 
@@ -212,6 +250,22 @@ export class EnrichmentError extends Error {
     if (this.diagnostic.httpStatus !== undefined) this.httpStatus = this.diagnostic.httpStatus;
   }
 }
+
+export const getNonRetryableEnrichmentError = (
+  error: unknown,
+  failureStage: SourceFailureStage,
+  provider: ProviderCallProvider,
+  safeMessage: string,
+): EnrichmentError | undefined => {
+  if (error instanceof EnrichmentError) {
+    return !error.retryable || error.code === 'INVALID_SOURCE_RESPONSE' ? error : undefined;
+  }
+
+  const diagnostic = classifyTransportFailure(error, failureStage);
+  return diagnostic.retryable
+    ? undefined
+    : new EnrichmentError(safeMessage, 'SOURCE_TEMPORARILY_UNAVAILABLE', undefined, provider, diagnostic);
+};
 
 export interface BusinessContactEnrichmentProvider {
   readonly name: string;
@@ -303,9 +357,14 @@ export class HttpBusinessEnrichmentProvider implements BusinessContactEnrichment
           try {
             payload = await response.json();
           } catch (error) {
-            if (!isJsonSyntaxError(error)) throw error;
             recordResult({ provider: 'ENRICHMENT_HTTP', outcome: 'FAILED' });
-            throw new EnrichmentError('Enrichment provider response is not valid JSON', 'INVALID_SOURCE_RESPONSE', undefined, 'ENRICHMENT_HTTP', { failureStage: 'ENRICHMENT_RESPONSE', failureReason: 'INVALID_JSON', httpStatus: response.status, retryable: false });
+            if (isJsonSyntaxError(error)) {
+              throw new EnrichmentError('Enrichment provider response is not valid JSON', 'INVALID_SOURCE_RESPONSE', undefined, 'ENRICHMENT_HTTP', { failureStage: 'ENRICHMENT_RESPONSE', failureReason: 'INVALID_JSON', httpStatus: response.status, retryable: false });
+            }
+            throw new EnrichmentError('Enrichment provider response body could not be read', 'SOURCE_TEMPORARILY_UNAVAILABLE', undefined, 'ENRICHMENT_HTTP', {
+              ...classifyTransportFailure(error, 'ENRICHMENT_RESPONSE'),
+              httpStatus: response.status,
+            });
           }
           const parsed = businessEnrichmentResultSchema.safeParse(payload);
           if (!parsed.success) {
@@ -318,7 +377,13 @@ export class HttpBusinessEnrichmentProvider implements BusinessContactEnrichment
       } catch (error) {
         if (!resultRecorded) recordResult({ provider: 'ENRICHMENT_HTTP', outcome: 'FAILED' });
         lastError = error;
-        if (error instanceof EnrichmentError && error.code === 'INVALID_SOURCE_RESPONSE') throw error;
+        const terminalError = getNonRetryableEnrichmentError(
+          error,
+          'ENRICHMENT_REQUEST',
+          'ENRICHMENT_HTTP',
+          'Enrichment provider failure could not be safely retried',
+        );
+        if (terminalError) throw terminalError;
       } finally {
         clearTimeout(timer);
       }

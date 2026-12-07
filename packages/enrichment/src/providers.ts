@@ -3,6 +3,7 @@ import { getDomainWithoutSuffix } from 'tldts';
 import type { NormalizedLead } from '@lead-finder/shared';
 import {
   EnrichmentError,
+  getNonRetryableEnrichmentError,
   classifyTransportFailure,
   isPublicSourceLocator,
   isBusinessEmailAddress,
@@ -341,9 +342,14 @@ export class TavilyBusinessSearchProvider implements WebSearchEvidenceProvider {
         try {
           payload = await response.json();
         } catch (error) {
-          if (!isJsonSyntaxError(error)) throw error;
           recordResult({ provider: 'TAVILY', outcome: 'FAILED' });
-          throw new EnrichmentError('Tavily response is not valid JSON', 'INVALID_SOURCE_RESPONSE', undefined, 'TAVILY', { failureStage: 'SEARCH_RESPONSE', failureReason: 'INVALID_JSON', httpStatus: response.status, retryable: false });
+          if (isJsonSyntaxError(error)) {
+            throw new EnrichmentError('Tavily response is not valid JSON', 'INVALID_SOURCE_RESPONSE', undefined, 'TAVILY', { failureStage: 'SEARCH_RESPONSE', failureReason: 'INVALID_JSON', httpStatus: response.status, retryable: false });
+          }
+          throw new EnrichmentError('Tavily response body could not be read', 'SOURCE_TEMPORARILY_UNAVAILABLE', undefined, 'TAVILY', {
+            ...classifyTransportFailure(error, 'SEARCH_RESPONSE'),
+            httpStatus: response.status,
+          });
         }
         const parsed = tavilyResponseSchema.safeParse(payload);
         if (!parsed.success) {
@@ -369,6 +375,13 @@ export class TavilyBusinessSearchProvider implements WebSearchEvidenceProvider {
       } catch (error) {
         if (!resultRecorded) recordResult({ provider: 'TAVILY', outcome: 'FAILED' });
         lastError = error;
+        const terminalError = getNonRetryableEnrichmentError(
+          error,
+          'SEARCH_REQUEST',
+          'TAVILY',
+          'Tavily failure could not be safely retried',
+        );
+        if (terminalError) throw terminalError;
         if (error instanceof EnrichmentError && error.code === 'TAVILY_RATE_LIMITED') {
           const maxWaitMs = Math.max(0, this.options.rateLimitRecoveryMaxWaitMs ?? 0);
           if (attempt < maxRetries && error.retryAfterSeconds !== undefined && maxWaitMs > 0) {
@@ -516,9 +529,14 @@ export class CnpjWsBusinessRegistryProvider implements BusinessRegistryProvider 
         try {
           payload = await response.json();
         } catch (error) {
-          if (!isJsonSyntaxError(error)) throw error;
           recordResult({ provider: 'CNPJ_WS', outcome: 'FAILED' });
-          throw new EnrichmentError('CNPJ.ws response is not valid JSON', 'INVALID_SOURCE_RESPONSE', undefined, 'CNPJ_WS', { failureStage: 'REGISTRY_RESPONSE', failureReason: 'INVALID_JSON', httpStatus: response.status, retryable: false });
+          if (isJsonSyntaxError(error)) {
+            throw new EnrichmentError('CNPJ.ws response is not valid JSON', 'INVALID_SOURCE_RESPONSE', undefined, 'CNPJ_WS', { failureStage: 'REGISTRY_RESPONSE', failureReason: 'INVALID_JSON', httpStatus: response.status, retryable: false });
+          }
+          throw new EnrichmentError('CNPJ.ws response body could not be read', 'SOURCE_TEMPORARILY_UNAVAILABLE', undefined, 'CNPJ_WS', {
+            ...classifyTransportFailure(error, 'REGISTRY_RESPONSE'),
+            httpStatus: response.status,
+          });
         }
         const record = parseRegistryPayload(payload, cnpj, locator, this.now(), response.status);
         if (record.cnpj !== cnpj) {
@@ -530,6 +548,13 @@ export class CnpjWsBusinessRegistryProvider implements BusinessRegistryProvider 
       } catch (error) {
         if (!resultRecorded) recordResult({ provider: 'CNPJ_WS', outcome: 'FAILED' });
         lastError = error;
+        const terminalError = getNonRetryableEnrichmentError(
+          error,
+          'REGISTRY_REQUEST',
+          'CNPJ_WS',
+          'CNPJ.ws failure could not be safely retried',
+        );
+        if (terminalError) throw terminalError;
         if (error instanceof EnrichmentError && ['CNPJ_WS_RATE_LIMITED', 'REGISTRY_NOT_FOUND', 'REGISTRY_CANDIDATE_REJECTED', 'INVALID_SOURCE_RESPONSE'].includes(error.code)) throw error;
       } finally {
         clearTimeout(timer);

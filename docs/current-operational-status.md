@@ -13,7 +13,7 @@ Este bloco é a fonte atual. O snapshot de 2026-12-06 e os registros anteriores 
 | PR #377 | Mergeada somente no branch HML em `00edee1bde1ba815ae32920ecf12732fe2a2b098`; CI pós-merge `47781083234` success; não implantada no Render. |
 | PR #369 | Ready for review, HEAD `45cdb5602c5d2c67bc8261c23ed6ca00c042e535`; CI `47786241958` e deployment-smoke `47786241824` concluídos com sucesso. Escopo por etapa para secrets (incluindo bearer dos preflights), reconciliação read-only de estado parcial e aposentadoria do workflow legado; sem deploy/dispatch. |
 | PR #382 | Draft, HEAD `721f4e4a765f80e0a9464b14b12c9b4dedf4a061`; CI `47783887708` success; ajuste isolado no helper LQI, sem caller produtivo encontrado. |
-| Readiness | Probe anterior GET `/health/ready` expirou após 20 s (HTTP 0). Não repetido nesta revalidação; resultado atual e chegada da requisição à app NOT_PROVEN. |
+| Readiness | Uma leitura GET `/health/ready` neste turno expirou após 20 s (`HTTP_STATUS=0`); sem retry. Prontidão atual e chegada da requisição à app NOT_PROVEN. |
 | Runs naturais e envios | Esta etapa não reabriu logs históricos nem Gmail/Supabase; não declarar envio real nem zero envios além do escopo desta auditoria. |
 | Supabase migrations/ACL/scheduler | NOT_PROVEN nesta revalidação; nenhuma consulta/escrita de banco foi realizada neste ciclo. |
 | Autorização comercial | último timestamp conhecido expirou em 2026-09-25T17:22:29Z; variáveis atuais não lidas nem renovadas; envios bloqueados. |

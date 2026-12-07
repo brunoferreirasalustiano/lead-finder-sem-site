@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 import {
+  classifyExpectedHmlProject,
   matchesExpectedHmlProject,
   collectionJobsPoliciesMatchContract,
   collectionJobsRuntimePrivilegesMatchContract,
@@ -1476,6 +1477,53 @@ describe('HML read-only database audit contract', () => {
     expect(matchesExpectedHmlProject('not-a-database-url')).toBe(false);
   });
 
+  it('classifies target failures with closed, non-sensitive values', () => {
+    const cases = [
+      ['not-a-database-url', 'INVALID_URL'],
+      [
+        'https://lead_finder_discovery_runtime:placeholder@db.ondvzdvlwntrnieodifi.supabase.co:5432/postgres',
+        'UNSUPPORTED_PROTOCOL',
+      ],
+      [
+        'postgresql://lead_finder_discovery_runtime:placeholder@db.ondvzdvlwntrnieodifi.supabase.co:5432/postgres?sslmode=disable',
+        'URL_OPTIONS_PRESENT',
+      ],
+      [
+        'postgresql://lead_finder_discovery_runtime.ondvzdvlwntrnieodifi:placeholder@aws-0-us-east-1.pooler.supabase.com:5433/postgres',
+        'UNEXPECTED_PORT',
+      ],
+      [
+        'postgresql://lead_finder_discovery_runtime:placeholder@db.ondvzdvlwntrnieodifi.supabase.co:5432/other',
+        'UNEXPECTED_DATABASE',
+      ],
+      [
+        'postgresql://lead_finder_discovery_runtime:placeholder@db.otherprojectref.supabase.co:5432/postgres',
+        'PROJECT_REFERENCE_MISMATCH',
+      ],
+      [
+        'postgresql://lead_finder_discovery_runtime:placeholder@db.attacker.invalid:5432/postgres',
+        'HOST_NOT_ALLOWED',
+      ],
+      [
+        'postgresql://postgres:placeholder@db.ondvzdvlwntrnieodifi.supabase.co:5432/postgres',
+        'PRINCIPAL_MISMATCH',
+      ],
+      [
+        'postgresql://lead_finder_discovery_runtime.otherprojectref:placeholder@aws-0-us-east-1.pooler.supabase.com:6543/postgres',
+        'PROJECT_REFERENCE_MISMATCH',
+      ],
+    ] as const;
+
+    for (const [connectionString, reason] of cases) {
+      const result = classifyExpectedHmlProject(connectionString);
+      expect(result).toEqual({ status: 'FAIL', reason });
+      const safeReport = safeFailureResult('TARGET_CHECK', reason);
+      expect(safeReport.targetFailureReason).toBe(reason);
+      expect(JSON.stringify(safeReport)).not.toContain('placeholder');
+      expect(JSON.stringify(safeReport)).not.toContain(connectionString);
+    }
+  });
+
   it('summarizes registry state without returning migration names or connection details', () => {
     const report = summarizeMigrationRegistries(
       [
@@ -1822,6 +1870,16 @@ describe('HML read-only database audit contract', () => {
     expect(JSON.stringify(report)).not.toContain('password');
   });
 
+  it('includes target reason only for a failed target check', () => {
+    expect(safeFailureResult('TARGET_CHECK', 'PRINCIPAL_MISMATCH').targetFailureReason).toBe(
+      'PRINCIPAL_MISMATCH',
+    );
+    expect(safeFailureResult('CONNECT', 'PRINCIPAL_MISMATCH')).not.toHaveProperty(
+      'targetFailureReason',
+    );
+    expect(safeFailureResult('TARGET_CHECK')).not.toHaveProperty('targetFailureReason');
+  });
+
   it('exposes only a manual main-branch audit and no provider or artifact steps', async () => {
     const workflow = await readFile(workflowPath, 'utf8');
     expect(workflow).toMatch(/^on:\s*\r?\n\s+workflow_dispatch:\s*$/m);
@@ -1855,7 +1913,8 @@ describe('HML read-only database audit contract', () => {
     expect(source).toContain('BEGIN TRANSACTION READ ONLY');
     expect(source).toContain('ROLLBACK');
     expect(source).toContain("ssl: 'verify-full'");
-    expect(source).toContain("user === 'lead_finder_discovery_runtime'");
+    expect(source).toContain("const runtimeRole = 'lead_finder_discovery_runtime'");
+    expect(source).toContain('const directRuntimeUser = user === runtimeRole');
     expect(source).toContain('prepare: false');
     expect(source).toContain('businessRowsRead: 0');
     expect(source).toContain('databaseMutations: 0');

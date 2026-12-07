@@ -60,6 +60,31 @@ describe('Daily-6 global execution fence migration', () => {
     expect(finalizer).toContain('SET search_path = pg_catalog');
   });
 
+  it('binds privileged status transitions to SECURITY DEFINER function owners', () => {
+    const trigger = migration.slice(
+      migration.indexOf(
+        'CREATE OR REPLACE FUNCTION lead_finder_internal.guard_daily6_scheduler_dispatch()',
+      ),
+      migration.indexOf(
+        'REVOKE ALL ON FUNCTION lead_finder_internal.guard_daily6_scheduler_dispatch()',
+      ),
+    );
+    expect(trigger).toContain('SECURITY INVOKER');
+    expect(trigger).toContain('current_user');
+    expect(trigger).toContain("'service_role'");
+    expect(trigger).toContain("'lead_finder_api_runtime'");
+    expect(trigger).toContain("'lead_finder_discovery_runtime'");
+    expect(trigger).toContain("'lead_finder_internal.claim_daily6_scheduler_dispatch(text, uuid)'");
+    expect(trigger).toContain(
+      "'lead_finder_internal.finalize_daily6_scheduler_dispatch(uuid, text)'",
+    );
+    expect(trigger).toContain("'public.reap_daily6_unclaimed_dispatches()'");
+    expect(trigger).toContain('DAILY6_SCHEDULER_CLAIM_AUTHORITY_REQUIRED');
+    expect(trigger).toContain('DAILY6_SCHEDULER_FAILURE_AUTHORITY_REQUIRED');
+    expect(trigger).not.toContain('session_user');
+    expect(trigger).not.toContain('current_setting');
+  });
+
   it('reserves through a narrowly granted security-definer RPC and returns durable conflict classes', () => {
     const reservation = migration.slice(
       migration.indexOf('CREATE OR REPLACE FUNCTION public.reserve_daily6_scheduler_dispatch('),

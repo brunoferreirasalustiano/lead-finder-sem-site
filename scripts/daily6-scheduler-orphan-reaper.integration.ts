@@ -131,6 +131,16 @@ async function reap() {
   return rows[0]?.reaped_count;
 }
 
+async function reapAsServiceRole() {
+  return primary.begin(async (transaction) => {
+    await transaction.unsafe('SET LOCAL ROLE service_role');
+    const rows = (await transaction.unsafe(
+      'SELECT public.reap_daily6_unclaimed_dispatches() AS reaped_count',
+    )) as unknown as { reaped_count: number }[];
+    return rows[0]?.reaped_count;
+  });
+}
+
 async function claim(identity: string, nonce: string) {
   const rows = (await primary.unsafe(
     'SELECT lead_finder_internal.claim_daily6_scheduler_dispatch($1, $2::uuid) AS claimed',
@@ -422,7 +432,11 @@ try {
   ] as const) {
     const staleAccepted = await insertDispatch(dayIndex, slot, 'DISPATCH_ACCEPTED');
     assert.equal(await claim(staleAccepted.identity, staleAccepted.nonce), false);
-    assert.equal(await reap(), baselineExpiredUnclaimed + 1);
+    assert.equal(
+      await reapAsServiceRole(),
+      baselineExpiredUnclaimed + 1,
+      'the granted service-role reaper must terminalize through its SECURITY DEFINER owner',
+    );
     assert.deepEqual(await statusFor(staleAccepted.nonce), {
       status: 'WORKFLOW_FAILED',
       error_class: 'WORKFLOW_CLAIM_NOT_OBSERVED_BY_DEADLINE',
@@ -485,12 +499,8 @@ try {
       const ambiguousIdentity = requestIdentity(16, '09');
       const ambiguousNonce = crypto.randomUUID();
       const blockedIdentity = requestIdentity(17, '13', expiredTestDay);
-      const ambiguousDate = new Date(expiredTestDay + 16 * 86_400_000)
-        .toISOString()
-        .slice(0, 10);
-      const blockedDate = new Date(expiredTestDay + 17 * 86_400_000)
-        .toISOString()
-        .slice(0, 10);
+      const ambiguousDate = new Date(expiredTestDay + 16 * 86_400_000).toISOString().slice(0, 10);
+      const blockedDate = new Date(expiredTestDay + 17 * 86_400_000).toISOString().slice(0, 10);
       await transaction`
         INSERT INTO public.daily6_scheduler_dispatches
           (request_identity, correlation_id, dispatch_nonce, scheduled_at, status)
@@ -1071,6 +1081,128 @@ try {
 
   // Keep the next guarded integration script isolated while preserving the
   // active-fence assertions above.
+  await primary`TRUNCATE TABLE public.daily6_scheduler_dispatches`;
+
+  // Edge result patches may record GitHub's three outcome classes, while
+  // service-role DML may not claim or fail a dispatch directly.
+  const acceptedPatch = await reserve(primary, 50, '09');
+  assert.equal(acceptedPatch.status, 'CLAIMED');
+  const acceptedResult = await updateStatusAsServiceRole(acceptedPatch.nonce, 'DISPATCH_ACCEPTED');
+  assert.equal(acceptedResult.code, null);
+  assert.deepEqual(await statusFor(acceptedPatch.nonce), {
+    status: 'DISPATCH_ACCEPTED',
+    error_class: null,
+  });
+  assert.equal(await finalizeAsDiscoveryRuntime(acceptedPatch.nonce), true);
+  assert.equal(await activeFenceCount(), 0);
+
+  const rejectedPatch = await reserve(primary, 51, '13');
+  assert.equal(rejectedPatch.status, 'CLAIMED');
+  const rejectedResult = await updateStatusAsServiceRole(rejectedPatch.nonce, 'DISPATCH_REJECTED');
+  assert.equal(rejectedResult.code, null);
+  assert.deepEqual(await statusFor(rejectedPatch.nonce), {
+    status: 'DISPATCH_REJECTED',
+    error_class: null,
+  });
+  assert.equal(await activeFenceCount(), 0);
+
+  const ambiguousPatch = await reserve(primary, 52, '16');
+  assert.equal(ambiguousPatch.status, 'CLAIMED');
+  const ambiguousResult = await updateStatusAsServiceRole(
+    ambiguousPatch.nonce,
+    'DISPATCH_AMBIGUOUS',
+  );
+  assert.equal(ambiguousResult.code, null);
+  assert.deepEqual(await statusFor(ambiguousPatch.nonce), {
+    status: 'DISPATCH_AMBIGUOUS',
+    error_class: null,
+  });
+  assert.equal(await activeFenceCount(), 1);
+  await primary`TRUNCATE TABLE public.daily6_scheduler_dispatches`;
+
+  // A P1 regression: denied direct transitions must preserve the global
+  // fence, including while another identity attempts a reservation.
+  const directClaimed = await reserve(primary, 53, '09');
+  assert.equal(directClaimed.status, 'CLAIMED');
+  const directClaimedFailure = await updateStatusAsServiceRole(
+    directClaimed.nonce,
+    'WORKFLOW_FAILED',
+  );
+  assert.equal(directClaimedFailure.code, 'P0001');
+  assert.match(directClaimedFailure.message, /DAILY6_SCHEDULER_FAILURE_AUTHORITY_REQUIRED/u);
+  const directClaimedClaim = await updateStatusAsServiceRole(
+    directClaimed.nonce,
+    'WORKFLOW_CLAIMED',
+  );
+  assert.equal(directClaimedClaim.code, 'P0001');
+  assert.match(directClaimedClaim.message, /DAILY6_SCHEDULER_CLAIM_AUTHORITY_REQUIRED/u);
+  assert.deepEqual(await statusFor(directClaimed.nonce), {
+    status: 'CLAIMED',
+    error_class: null,
+  });
+  assert.equal(await activeFenceCount(), 1);
+  const deniedClaimBusy = await reserve(primary, 54, '13');
+  assert.equal(deniedClaimBusy.status, 'GLOBAL_EXECUTION_FENCE_BUSY');
+  assert.equal(await activeFenceCount(), 1);
+
+  const [racedTerminalization, racedReservation] = await Promise.all([
+    updateStatusAsServiceRole(directClaimed.nonce, 'WORKFLOW_FAILED'),
+    reserve(secondary, 55, '16'),
+  ]);
+  assert.equal(racedTerminalization.code, 'P0001');
+  assert.match(racedTerminalization.message, /DAILY6_SCHEDULER_FAILURE_AUTHORITY_REQUIRED/u);
+  assert.equal(racedReservation.status, 'GLOBAL_EXECUTION_FENCE_BUSY');
+  assert.equal(await activeFenceCount(), 1);
+
+  // The SECURITY DEFINER finalizer remains authorized for preclaim failure.
+  assert.equal(await finalizeAsDiscoveryRuntime(directClaimed.nonce), true);
+  assert.deepEqual(await statusFor(directClaimed.nonce), {
+    status: 'WORKFLOW_FAILED',
+    error_class: null,
+  });
+  assert.equal(await activeFenceCount(), 0);
+
+  // A direct accepted-result PATCH remains supported, but only the claim RPC
+  // may advance it to WORKFLOW_CLAIMED.
+  const directAccepted = await reserve(primary, 56, '09');
+  assert.equal(directAccepted.status, 'CLAIMED');
+  const acceptedStatus = await updateStatusAsServiceRole(directAccepted.nonce, 'DISPATCH_ACCEPTED');
+  assert.equal(acceptedStatus.code, null);
+  assert.deepEqual(await statusFor(directAccepted.nonce), {
+    status: 'DISPATCH_ACCEPTED',
+    error_class: null,
+  });
+  const directAcceptedFailure = await updateStatusAsServiceRole(
+    directAccepted.nonce,
+    'WORKFLOW_FAILED',
+  );
+  assert.equal(directAcceptedFailure.code, 'P0001');
+  assert.match(directAcceptedFailure.message, /DAILY6_SCHEDULER_FAILURE_AUTHORITY_REQUIRED/u);
+  const directAcceptedClaim = await updateStatusAsServiceRole(
+    directAccepted.nonce,
+    'WORKFLOW_CLAIMED',
+  );
+  assert.equal(directAcceptedClaim.code, 'P0001');
+  assert.match(directAcceptedClaim.message, /DAILY6_SCHEDULER_CLAIM_AUTHORITY_REQUIRED/u);
+  assert.equal(await activeFenceCount(), 1);
+
+  const [racedAcceptedFailure, racedAcceptedReservation] = await Promise.all([
+    updateStatusAsServiceRole(directAccepted.nonce, 'WORKFLOW_FAILED'),
+    reserve(secondary, 57, '13'),
+  ]);
+  assert.equal(racedAcceptedFailure.code, 'P0001');
+  assert.equal(racedAcceptedReservation.status, 'GLOBAL_EXECUTION_FENCE_BUSY');
+  assert.equal(await activeFenceCount(), 1);
+
+  // Only the SECURITY DEFINER claim RPC may claim an accepted dispatch, and
+  // generic failure finalization remains unavailable after the claim.
+  assert.equal(await claim(directAccepted.identity, directAccepted.nonce), true);
+  assert.deepEqual(await statusFor(directAccepted.nonce), {
+    status: 'WORKFLOW_CLAIMED',
+    error_class: null,
+  });
+  assert.equal(await finalizeAsDiscoveryRuntime(directAccepted.nonce), false);
+  assert.equal(await activeFenceCount(), 1);
   await primary`TRUNCATE TABLE public.daily6_scheduler_dispatches`;
 
   console.log('daily6-scheduler-orphan-reaper.integration PASS');

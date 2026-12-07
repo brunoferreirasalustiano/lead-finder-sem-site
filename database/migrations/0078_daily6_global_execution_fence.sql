@@ -53,8 +53,12 @@ CREATE UNIQUE INDEX IF NOT EXISTS daily6_scheduler_dispatches_global_active_uidx
 CREATE OR REPLACE FUNCTION lead_finder_internal.guard_daily6_scheduler_dispatch()
 RETURNS trigger
 LANGUAGE plpgsql
+SECURITY INVOKER
 SET search_path = pg_catalog
 AS $$
+DECLARE
+  claim_authority boolean;
+  failure_authority boolean;
 BEGIN
   IF TG_OP = 'DELETE' THEN
     RAISE EXCEPTION 'DAILY6_SCHEDULER_DISPATCH_DELETE_FORBIDDEN';
@@ -83,6 +87,51 @@ BEGIN
       ))
     ) THEN
       RAISE EXCEPTION 'DAILY6_SCHEDULER_INVALID_TRANSITION:%->%', OLD.status, NEW.status;
+    END IF;
+
+    -- The trigger is intentionally SECURITY INVOKER. SECURITY DEFINER claim
+    -- and finalizer/reaper RPCs execute this guard with their own function
+    -- owner as current_user; direct service-role DML cannot impersonate that
+    -- authority with a caller-settable GUC.
+    IF NEW.status = 'WORKFLOW_CLAIMED' THEN
+      SELECT current_user::text NOT IN (
+               'service_role',
+               'lead_finder_api_runtime',
+               'lead_finder_discovery_runtime'
+             )
+             AND current_user = pg_catalog.pg_get_userbyid(function_record.proowner)
+        INTO claim_authority
+        FROM pg_catalog.pg_proc AS function_record
+       WHERE function_record.oid = pg_catalog.to_regprocedure(
+         'lead_finder_internal.claim_daily6_scheduler_dispatch(text, uuid)'
+       );
+
+      IF claim_authority IS DISTINCT FROM TRUE THEN
+        RAISE EXCEPTION 'DAILY6_SCHEDULER_CLAIM_AUTHORITY_REQUIRED';
+      END IF;
+    END IF;
+
+    IF NEW.status = 'WORKFLOW_FAILED' THEN
+      SELECT pg_catalog.bool_or(
+        current_user::text NOT IN (
+          'service_role',
+          'lead_finder_api_runtime',
+          'lead_finder_discovery_runtime'
+        )
+        AND current_user = pg_catalog.pg_get_userbyid(function_record.proowner)
+      )
+        INTO failure_authority
+        FROM pg_catalog.pg_proc AS function_record
+       WHERE function_record.oid IN (
+         pg_catalog.to_regprocedure(
+           'lead_finder_internal.finalize_daily6_scheduler_dispatch(uuid, text)'
+         ),
+         pg_catalog.to_regprocedure('public.reap_daily6_unclaimed_dispatches()')
+       );
+
+      IF failure_authority IS DISTINCT FROM TRUE THEN
+        RAISE EXCEPTION 'DAILY6_SCHEDULER_FAILURE_AUTHORITY_REQUIRED';
+      END IF;
     END IF;
   END IF;
 

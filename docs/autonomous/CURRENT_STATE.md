@@ -1,30 +1,33 @@
 # Lead Finder Brasil — Current Autonomous State
 
-Last reconciled: 2026-12-07T22:45Z.
+Last reconciled: 2026-12-07T23:09Z.
 
-## Current checkpoint — A1 global execution fence — 2026-12-07T22:45Z
+## Current checkpoint — A1 direct-transition guard — 2026-12-07T23:09Z
 
-The A1 containment patch is published only on its dedicated HML-lineage feature branch. The exact source SHA passed CI on PostgreSQL 16 and 17. Independent review accepted the exact diff for global containment, while two broader release-hardening findings remain open. This checkpoint does not authorize a PR, merge, hosted migration, deployment, scheduler/config change, provider call, Gmail call, or commercial send.
+The previous A1 source SHA passed CI, but subsequent independent review found that direct `service_role` DML could claim a row or mark it `WORKFLOW_FAILED`, releasing the global fence. That finding supersedes the previous acceptance. A targeted owner-bound transition guard and regression cases are now present locally; they have not yet run against PostgreSQL or CI and are not approved for hosted promotion.
 
 ```text
 A1_BRANCH=codex/daily6-accepted-reaper-20261207
-A1_VALIDATED_SOURCE_SHA=5fe5302cc2e0f45f42e6482aca202348c7fc9d2c
-A1_CI_RUN=47935045160
-A1_CI=SUCCESS
-A1_POSTGRES16=PASS
-A1_POSTGRES17=PASS
-A1_DENO_CHECK=PASS
-A1_MULTIARCH=SKIPPED
-A1_REVIEW=DELTA_ACCEPTED_EXACT_SHA
-A1_CORE_CONTAINMENT=PASS
+A1_BASE_VALIDATED_SOURCE_SHA=5fe5302cc2e0f45f42e6482aca202348c7fc9d2c
+A1_BASE_CI_RUN=47935045160 (SUCCESS; prior source SHA only)
+A1_O01=PATCHED_LOCALLY; POSTGRES_INTEGRATION_AND_EXACT_SHA_CI_PENDING
+A1_GUARD=SECURITY_INVOKER; current_user must match claim/finalizer/reaper SECURITY DEFINER owner
+A1_REGRESSIONS=direct claim/failure denied; fence preserved; authorized RPCs and DISPATCH_* result patches retained; concurrency race covered
+A1_STATIC_MIGRATION_TEST=8/8 PASS
+A1_FULL_VITEST=135 files PASS / 1 skipped; 5166 passed / 8 skipped
+A1_TYPECHECK=PASS
+A1_BUILD=PASS
+A1_LINT=PASS
+A1_NPM_AUDIT=0 vulnerabilities
+A1_GIT_DIFF_CHECK=PASS
+A1_POSTGRES_INTEGRATION=NOT RUN (no DATABASE_URL; local PostgreSQL rejected credential-free connection; Docker/psql unavailable)
+A1_PATCH_CI=NOT RUN
+A1_REVIEW=NEW_DELTA_PENDING
 A1_R03=OPEN_DB_CLAIM_TIME_LOWER_BOUND
-A1_O01=OPEN_SERVICE_ROLE_CAN_ADVANCE_WORKFLOW_CLAIMED
-A1_SCOPE=CONTAINMENT_ONLY
-A1_FULL_APPROVAL=PENDING_SCOPE_RECONCILIATION
 A1_RELEASE_READY=false
 A1_FUNCTIONAL_PR_CAP=FULL (#369,#382)
-A1_PR=NOT_OPENED
-HOSTED_MIGRATION=NOT_APPLIED
+A1_PR=NOT OPENED
+HOSTED_MIGRATION=NOT APPLIED
 RENDER=UNCHANGED
 SUPABASE=UNCHANGED
 PROVIDER_CALLS=0
@@ -32,9 +35,9 @@ GMAIL_CALLS=0
 REAL_EMAILS_SENT=0
 ```
 
-`R03` is protected by the Edge natural-slot resolver in the normal path, but the database reservation/claim contract itself does not reject a timestamp earlier than `scheduled_at`. `O01` concerns direct `service_role` status updates that can advance a row to `WORKFLOW_CLAIMED` without the internal claim function; the global fence remains occupied and no such direct call was found in the normal Edge flow. The independent reviewer recommends keeping both findings open and release-blocking, without reopening A1's containment-only scope; resolve them before operational promotion.
+The local guard keeps the trigger `SECURITY INVOKER` and uses catalog-derived owners rather than caller-controlled settings. Direct `service_role` transitions to `WORKFLOW_CLAIMED` and preclaim `WORKFLOW_FAILED` are denied; only the SECURITY DEFINER claim, finalizer, or reaper path can perform their respective transition. The Edge's `DISPATCH_ACCEPTED`, `DISPATCH_REJECTED`, and `DISPATCH_AMBIGUOUS` result updates remain allowed. The new PostgreSQL integration script asserts denied transitions, preserved fence under concurrent reservation, and legitimate function paths; only CI PostgreSQL 16/17 can currently execute those database-level checks.
 
-The exact CI evidence is [run 47935045160](https://github.com/brunoferreirasalustiano/lead-finder-sem-site/actions/runs/47935045160). The validated source SHA is recorded separately from any later documentation-only commit.
+`R03` remains a separate release blocker: the database claim RPC lacks its own lower time bound (`now >= scheduled_at`), even though the normal Edge slot resolver enforces natural timing. Do not broaden this targeted A1 patch to R03 without a separate scope review. No hosted migration, Render deployment, scheduler/config change, provider/Gmail call, or commercial send was made.
 
 ## Historical checkpoint — A1 privilege and transition hardening — 2026-12-07T22:15Z
 

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   classifyWebsite,
+  classifyTransportFailure,
   EnrichmentError,
   HttpBusinessEnrichmentProvider,
   isReadyForHumanReview,
@@ -18,6 +19,20 @@ const base: BusinessEnrichmentResult = {
 };
 
 describe('enrichment contracts', () => {
+  it('marks only recognized transport causes as retryable network failures', () => {
+    const bodyConsumed = new TypeError('Body is unusable: Body has already been read');
+    const socketFailure = Object.assign(new TypeError('private transport details'), {
+      cause: Object.assign(new Error('private transport details'), { code: 'ECONNRESET' }),
+    });
+
+    expect(classifyTransportFailure(bodyConsumed, 'ENRICHMENT_RESPONSE')).toEqual({
+      failureStage: 'ENRICHMENT_RESPONSE', failureReason: 'UNKNOWN', retryable: false,
+    });
+    expect(classifyTransportFailure(socketFailure, 'ENRICHMENT_RESPONSE')).toEqual({
+      failureStage: 'ENRICHMENT_RESPONSE', failureReason: 'NETWORK_ERROR', retryable: true,
+    });
+  });
+
   it('does not classify missing/uncertain website evidence as no-site confirmed', () => {
     expect(classifyWebsite({ website: { ...base.website, confidence: 0.5 } })).toBe('UNKNOWN');
   });
@@ -107,12 +122,13 @@ describe('enrichment contracts', () => {
     expect((failure as Error).message).not.toContain('private response stream details');
   });
 
-  it('classifies response-body network errors as temporary without exposing transport details', async () => {
+  it('does not retry an unclassified TypeError while reading a response body', async () => {
     const response = new Response('', { status: 200 });
-    vi.spyOn(response, 'json').mockRejectedValue(new TypeError('private response stream details'));
+    vi.spyOn(response, 'json').mockRejectedValue(new TypeError('Body is unusable: Body has already been read'));
+    const fetchFn = vi.fn().mockResolvedValue(response);
     const provider = new HttpBusinessEnrichmentProvider({
-      endpoint: 'https://enrichment.test', timeoutMs: 100, maxRetries: 0,
-      fetchFn: vi.fn().mockResolvedValue(response),
+      endpoint: 'https://enrichment.test', timeoutMs: 100, maxRetries: 2,
+      fetchFn,
     });
     const failure = await provider.enrich({
       lead: {
@@ -123,11 +139,12 @@ describe('enrichment contracts', () => {
     }).catch((error: unknown) => error);
 
     expect(failure).toMatchObject({
-      code: 'SOURCE_TEMPORARILY_UNAVAILABLE', provider: 'ENRICHMENT_HTTP', reason: 'NETWORK_ERROR',
-      failureStage: 'ENRICHMENT_RESPONSE', httpStatus: 200, retryable: true,
+      code: 'SOURCE_TEMPORARILY_UNAVAILABLE', provider: 'ENRICHMENT_HTTP', reason: 'UNKNOWN',
+      failureStage: 'ENRICHMENT_RESPONSE', httpStatus: 200, retryable: false,
     });
     expect(failure).toBeInstanceOf(EnrichmentError);
-    expect((failure as Error).message).not.toContain('private response stream details');
+    expect((failure as Error).message).not.toContain('Body is unusable');
+    expect(fetchFn).toHaveBeenCalledTimes(1);
   });
 
   it('retries a transient enrichment response-body read failure within the configured bound', async () => {

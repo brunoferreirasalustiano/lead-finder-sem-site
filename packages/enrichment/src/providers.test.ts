@@ -174,7 +174,9 @@ describe('Tavily adapter', () => {
 
     const networkFailure = new TavilyBusinessSearchProvider({
       apiKey: 'test', timeoutMs: 50, maxQueries: 1, maxRetries: 0,
-      fetchFn: vi.fn().mockRejectedValue(new TypeError('private network details')),
+      fetchFn: vi.fn().mockRejectedValue(Object.assign(new TypeError('private network details'), {
+        cause: Object.assign(new Error('private network details'), { code: 'ECONNRESET' }),
+      })),
     });
     await expect(networkFailure.search({ lead })).rejects.toMatchObject({
       code: 'SOURCE_TEMPORARILY_UNAVAILABLE', reason: 'NETWORK_ERROR', failureStage: 'SEARCH_REQUEST', retryable: true,
@@ -193,7 +195,9 @@ describe('Tavily adapter', () => {
     });
 
     const bodyNetworkResponse = new Response('', { status: 200 });
-    vi.spyOn(bodyNetworkResponse, 'json').mockRejectedValue(new TypeError('private response stream details'));
+    vi.spyOn(bodyNetworkResponse, 'json').mockRejectedValue(Object.assign(new TypeError('private response stream details'), {
+      cause: Object.assign(new Error('private response stream details'), { code: 'UND_ERR_SOCKET' }),
+    }));
     const bodyNetwork = new TavilyBusinessSearchProvider({
       apiKey: 'test', timeoutMs: 50, maxQueries: 1, maxRetries: 0,
       fetchFn: vi.fn().mockResolvedValue(bodyNetworkResponse),
@@ -222,6 +226,22 @@ describe('Tavily adapter', () => {
 
     await expect(provider.search({ lead })).resolves.toMatchObject({ resultCount: 0, queryCount: 1 });
     expect(fetchFn).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not retry an unclassified Tavily response-body TypeError', async () => {
+    const response = new Response('', { status: 200 });
+    vi.spyOn(response, 'json').mockRejectedValue(new TypeError('Body is unusable: Body has already been read'));
+    const fetchFn = vi.fn().mockResolvedValue(response);
+    const provider = new TavilyBusinessSearchProvider({
+      apiKey: 'test', timeoutMs: 50, maxQueries: 1, maxRetries: 2,
+      fetchFn, sleepFn: () => Promise.resolve(),
+    });
+
+    await expect(provider.search({ lead })).rejects.toMatchObject({
+      code: 'SOURCE_TEMPORARILY_UNAVAILABLE', provider: 'TAVILY', reason: 'UNKNOWN',
+      failureStage: 'SEARCH_RESPONSE', httpStatus: 200, retryable: false,
+    });
+    expect(fetchFn).toHaveBeenCalledTimes(1);
   });
 
   it('bounds queries and classifies third-party-only results without an owned website', async () => {
@@ -502,7 +522,9 @@ describe('CNPJ.ws adapter and composite', () => {
 
     const network = new CnpjWsBusinessRegistryProvider({
       timeoutMs: 50, maxRpm: 60, maxRetries: 0,
-      fetchFn: vi.fn().mockRejectedValue(new TypeError('private network details')),
+      fetchFn: vi.fn().mockRejectedValue(Object.assign(new TypeError('private network details'), {
+        cause: Object.assign(new Error('private network details'), { code: 'ECONNRESET' }),
+      })),
       sleepFn: () => Promise.resolve(),
     });
     await expect(network.lookup('12345678000195')).rejects.toMatchObject({
@@ -538,7 +560,9 @@ describe('CNPJ.ws adapter and composite', () => {
     expect((bodyTimeoutFailure as Error).message).not.toContain('private response stream details');
 
     const bodyNetworkResponse = new Response('', { status: 200 });
-    vi.spyOn(bodyNetworkResponse, 'json').mockRejectedValue(new TypeError('private response stream details'));
+    vi.spyOn(bodyNetworkResponse, 'json').mockRejectedValue(Object.assign(new TypeError('private response stream details'), {
+      cause: Object.assign(new Error('private response stream details'), { code: 'UND_ERR_SOCKET' }),
+    }));
     const bodyNetwork = new CnpjWsBusinessRegistryProvider({
       timeoutMs: 50, maxRpm: 60, maxRetries: 0,
       fetchFn: vi.fn().mockResolvedValue(bodyNetworkResponse),
@@ -555,7 +579,7 @@ describe('CNPJ.ws adapter and composite', () => {
 
   it('does not retry an unclassified CNPJ.ws response-body failure', async () => {
     const response = new Response('', { status: 200 });
-    vi.spyOn(response, 'json').mockRejectedValue(new Error('private opaque body-reader details'));
+    vi.spyOn(response, 'json').mockRejectedValue(new TypeError('Body is unusable: Body has already been read'));
     const fetchFn = vi.fn().mockResolvedValue(response);
     const provider = new CnpjWsBusinessRegistryProvider({
       timeoutMs: 50, maxRpm: 60, maxRetries: 2,

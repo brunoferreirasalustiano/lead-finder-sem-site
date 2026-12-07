@@ -14,7 +14,7 @@ HML_BRANCH_HEAD=00edee1bde1ba815ae32920ecf12732fe2a2b098 (verified by git ls-rem
 MAIN_HML_MERGE_BASE=414684237f38b7e6d0131b37a50558db2cdcb6b7 (131 main-only / 372 HML-only commits; no merge/rebase performed)
 MAIN_MIGRATION_TIP=0028
 HML_MIGRATION_TIP=0075
-MIGRATION_LINEAGE=HML has scheduler migrations 0070-0075 and the Supabase Edge Function; main migration tip is 0028 and lacks those objects; 0076 is HML-lineage only and must not be ported/resequenced onto main without explicit schema reconciliation
+MIGRATION_LINEAGE=HML has scheduler migrations 0070-0075 and the Supabase Edge Function; main migration tip is 0028 and lacks those objects; 0076-0077 are HML-lineage only and must not be ported/resequenced onto main without explicit schema reconciliation
 HML_RENDERED_CODE_SHA=163b6aae13d749387c6834da100b1d149b7c01b6 (reverified by Render deploy list at 2026-12-07T16:53Z)
 SCHEDULER_EXPECTED_OPERATIONAL_SHA=5dcd58f33d47768259e95e5c289e2e1a8a72697d (read from origin/main daily6-dispatcher.yml)
 HML_SCHEDULER_PIN_MATCH=FAIL
@@ -84,11 +84,12 @@ TEMP_POSTGRES_SERVER=STOPPED; disposable data directory retained after environme
 DEPENDENCY_AUDIT=PASS_0_VULNERABILITIES
 LOCAL_VALIDATION_AFTER_CLAIM_DEADLINE_HARDENING=FULL_VITEST_5149_PASS_8_SKIPPED;FOCUSED_REAPER_EDGE_22_PASS;TYPECHECK_PASS;LINT_PASS;BUILD_PASS;NPM_AUDIT_0_VULNERABILITIES;PRETTIER_TS_PASS;SQL_FORMATTER_UNAVAILABLE;DIFF_CHECK_PASS
 LOCAL_VALIDATION_AFTER_FIRST_CI_FIX=FOCUSED_REAPER_EDGE_22_PASS;TYPECHECK_PASS;LINT_PASS;PRETTIER_TS_PASS;DIFF_CHECK_PASS
-POSTGRES_INTEGRATION_CURRENT_EXACT_PATCH=CI_RUN_47891686563_FAILED;PG16_AND_PG17_FAILED_PRECONTACT_SERVICE_ROLE_TABLE_ACL_ASSERTION;OBSERVED_ACL=service_role_arw_ON_EMAIL_PRECONTACT_SUPPRESSION_LEDGER;FORWARD_FIX=0077_REASSERTS_NO_DIRECT_TABLE_ACCESS;EXACT_CI_RERUN_PENDING
+POSTGRES_INTEGRATION_CURRENT_CODE_HEAD=76082d7ae0ab8e4ab8036981de7bfe0e8399b66a;CI_RUN_47893833838_PASS;PG16_AND_PG17_PASS;PRECONTACT_SERVICE_ROLE_ACL_REASSERTED_AND_REPLAYED_TWICE
 PATCH_CI_FIRST_RUN=47886561675_FAILED (profile jobs, PII and restore-compose passed; PostgreSQL integration exposed the search-path and test-baseline issues, both fixed in the next head)
 PATCH_CI_SECOND_RUN=47887542455_FAILED (profile jobs, PII and restore-compose passed; PostgreSQL 16 and 17 exposed the same CI role-provisioning order issue)
 PATCH_CI_THIRD_RUN=47891686563_FAILED (PG17 role/grant preflight passed; PG16 and 17 integration exposed an effective direct DML grant on the precontact suppression ledger)
-PATCH_CI=RERUN_PENDING_AFTER_FORWARD_ACL_FIX_0077 (no PR opened because functional PR capacity remains full)
+PATCH_CI_FINAL_RUN=47893833838_PASS (all six applicable jobs succeeded on code HEAD 76082d7; multiarch skipped)
+PATCH_CI=PASS_ON_CODE_HEAD_76082D7 (subsequent documentation-only state reconciliation; no PR opened because functional PR capacity remains full)
 
 CURRENT_SEQUENCE_PROVIDER_CALLS=0
 CURRENT_SEQUENCE_GMAIL_CALLS=0
@@ -100,7 +101,7 @@ HML_DEPLOY=NOT_RUN
 SCHEDULER_PIN_UPDATE=NOT_RUN
 REAL_OUTREACH=BLOCKED
 DAILY6_READY=NOT_PROVEN
-NEXT_GATE=complete exact-HEAD security review and disposition of PR 369; then free a functional PR slot and review the local 0076 patch against the HML-only migration lineage; keep hosted migration/deploy/auth/send disabled until PostgreSQL CI, backup/restore, ACL, pin, and runtime gates pass
+NEXT_GATE=independent security review and disposition of PRs 369 and 382; then free a functional PR slot and review HML-lineage migrations 0076-0077 against hosted schema/ACL; keep hosted migration/deploy/auth/send disabled until backup/restore, hosted ACL, scheduler pin, and runtime gates pass
 ```
 
 ## Historical snapshot — 2026-08-13

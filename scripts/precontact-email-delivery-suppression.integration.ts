@@ -1,5 +1,6 @@
 import { strict as assert } from 'node:assert';
 import { createHash, randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import postgres from 'postgres';
 
 const databaseUrl = process.env['DATABASE_URL'];
@@ -7,6 +8,10 @@ if (!databaseUrl) throw new Error('DATABASE_URL is required');
 
 const sql = postgres(databaseUrl, { max: 1 });
 const digest = (value: string) => createHash('sha256').update(value).digest('hex');
+const serviceRoleAclMigration = await readFile(
+  new URL('../database/migrations/0077_precontact_suppression_service_role_acl_reassert.sql', import.meta.url),
+  'utf8',
+);
 const suffix = randomUUID();
 let transactionOpen = false;
 
@@ -24,6 +29,8 @@ async function expectRejectedInSavepoint(
 }
 
 try {
+  await sql.unsafe(serviceRoleAclMigration);
+  await sql.unsafe(serviceRoleAclMigration);
   await sql`begin`;
   transactionOpen = true;
 

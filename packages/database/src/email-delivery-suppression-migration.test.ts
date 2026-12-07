@@ -5,6 +5,14 @@ const migrationFile = new URL(
   '../../../database/migrations/0041_email_delivery_suppression.sql',
   import.meta.url,
 );
+const precontactMigrationFile = new URL(
+  '../../../database/migrations/0048_precontact_email_delivery_suppression.sql',
+  import.meta.url,
+);
+const precontactAclMigrationFile = new URL(
+  '../../../database/migrations/0077_precontact_suppression_service_role_acl_reassert.sql',
+  import.meta.url,
+);
 const loadMigration = () => readFile(migrationFile, 'utf8');
 
 describe('email delivery suppression migration', () => {
@@ -56,5 +64,24 @@ describe('email delivery suppression migration', () => {
     expect(sql).toContain("RAISE EXCEPTION 'suppression fingerprint conflicts with persisted event'");
     expect(sql).toContain('p_contact_resolution_fingerprint char(64)');
     expect(sql).toContain('hashtextextended(\'manual-messaging:\' || p_lead_id::text,0)');
+  });
+
+  it('reasserts no direct service_role access to the precontact suppression ledger', async () => {
+    const [precontactMigration, precontactAclMigration] = await Promise.all([
+      readFile(precontactMigrationFile, 'utf8'),
+      readFile(precontactAclMigrationFile, 'utf8'),
+    ]);
+
+    expect(precontactAclMigration).toContain(
+      "REVOKE ALL ON TABLE public.email_precontact_delivery_suppressions FROM service_role",
+    );
+    expect(precontactAclMigration).toContain("rolname = 'service_role'");
+    expect(precontactAclMigration).not.toContain('ALTER DEFAULT PRIVILEGES');
+    expect(precontactAclMigration).not.toMatch(
+      /GRANT\s+(?:ALL|SELECT|INSERT|UPDATE|DELETE)[\s\S]*?email_precontact_delivery_suppressions/iu,
+    );
+    expect(precontactMigration).toContain(
+      'GRANT EXECUTE ON FUNCTION public.record_precontact_email_delivery_suppression(',
+    );
   });
 });

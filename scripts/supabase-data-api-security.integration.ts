@@ -104,7 +104,11 @@ async function detectDenyAllViolations(db: Database): Promise<Finding[]> {
       SELECT 'search_path'::text, 'function'::text, p.oid::regprocedure::text, 'owner'::text, coalesce(array_to_string(p.proconfig, ','), 'UNSET')
       FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
       WHERE n.nspname = 'public'
-        AND NOT coalesce(p.proconfig @> ARRAY['search_path=pg_catalog, public'], false)
+        AND NOT coalesce(
+          p.proconfig @> ARRAY['search_path=pg_catalog, public']
+          OR p.proconfig @> ARRAY['search_path=pg_catalog'],
+          false
+        )
     )
     SELECT category, object_type AS "objectType", object_name AS "objectName", grantee, privilege FROM relation_acl
     UNION ALL SELECT category, object_type, object_name, grantee, privilege FROM function_acl

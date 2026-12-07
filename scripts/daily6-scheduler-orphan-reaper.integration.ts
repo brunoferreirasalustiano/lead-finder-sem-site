@@ -485,12 +485,18 @@ try {
       const ambiguousIdentity = requestIdentity(16, '09');
       const ambiguousNonce = crypto.randomUUID();
       const blockedIdentity = requestIdentity(17, '13', expiredTestDay);
+      const ambiguousDate = new Date(expiredTestDay + 16 * 86_400_000)
+        .toISOString()
+        .slice(0, 10);
+      const blockedDate = new Date(expiredTestDay + 17 * 86_400_000)
+        .toISOString()
+        .slice(0, 10);
       await transaction`
         INSERT INTO public.daily6_scheduler_dispatches
           (request_identity, correlation_id, dispatch_nonce, scheduled_at, status)
         VALUES
           (${ambiguousIdentity}, ${crypto.randomUUID()}::uuid, ${ambiguousNonce}::uuid,
-           ((${new Date(expiredTestDay).toISOString().slice(0, 10)}::date + TIME '09:07')
+           ((${ambiguousDate}::date + TIME '09:07')
              AT TIME ZONE 'America/Sao_Paulo'), 'DISPATCH_AMBIGUOUS')
       `;
       const ambiguousReaper = await transaction<{ reaped_count: number }[]>`
@@ -503,7 +509,7 @@ try {
           ${blockedIdentity},
           ${crypto.randomUUID()}::uuid,
           ${crypto.randomUUID()}::uuid,
-          ${new Date(`${new Date(expiredTestDay + 17 * 86_400_000).toISOString().slice(0, 10)}T16:07:00.000Z`)}::timestamptz
+          ((${blockedDate}::date + TIME '13:07') AT TIME ZONE 'America/Sao_Paulo')
         )
       `;
       assert.equal(blocked[0]?.reservation_status, 'GLOBAL_EXECUTION_FENCE_BUSY');

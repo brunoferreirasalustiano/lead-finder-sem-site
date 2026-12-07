@@ -14,7 +14,6 @@ jobs:
     timeout-minutes: 3
     env:
       HML_API_URL: ${{ vars.HML_API_URL }}
-      HML_COLLECTION_TOKEN: ${{ secrets.HML_COLLECTION_TOKEN }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -38,6 +37,8 @@ jobs:
           echo 'DISCOVERY_DATABASE_CAPABILITIES=PASS'
       - name: Execute exactly one authenticated read-only request
         shell: bash
+        env:
+          HML_COLLECTION_TOKEN: ${{ secrets.HML_COLLECTION_TOKEN }}
         run: |
           set -Eeuo pipefail
           test -n "$HML_API_URL"

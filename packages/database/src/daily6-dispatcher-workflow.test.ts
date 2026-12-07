@@ -5,6 +5,55 @@ const workflow = await readFile(
   new URL('../../../.github/workflows/daily6-dispatcher.yml', import.meta.url),
   'utf8',
 );
+const discoveryPreflightWorkflow = await readFile(
+  new URL('../../../.github/workflows/daily6-discovery-preflight.yml', import.meta.url),
+  'utf8',
+);
+const runtimePreflightWorkflow = await readFile(
+  new URL('../../../.github/workflows/daily6-runtime-preflight.yml', import.meta.url),
+  'utf8',
+);
+
+function getJobEnv(workflowText: string): string {
+  const normalized = workflowText.replace(/\r\n/g, '\n');
+  const start = normalized.indexOf('\n    env:\n');
+  const end = normalized.indexOf('\n    steps:\n', start);
+  expect(start).toBeGreaterThanOrEqual(0);
+  expect(end).toBeGreaterThan(start);
+  return normalized.slice(start, end);
+}
+
+function getNamedStep(workflowText: string, stepName: string): string {
+  const normalized = workflowText.replace(/\r\n/g, '\n');
+  const start = normalized.indexOf(`      - name: ${stepName}`);
+  const nextStep = normalized.indexOf('\n      - ', start + 1);
+  expect(start).toBeGreaterThanOrEqual(0);
+  return normalized.slice(start, nextStep < 0 ? undefined : nextStep);
+}
+
+describe('hosted Daily-6 preflight credential scope', () => {
+  it('exposes the discovery bearer only to the one read-only HTTP step', () => {
+    expect(getJobEnv(discoveryPreflightWorkflow)).not.toContain('secrets.');
+    const requestStep = getNamedStep(
+      discoveryPreflightWorkflow,
+      'Execute exactly one authenticated read-only request',
+    );
+    expect(requestStep).toContain(
+      'HML_COLLECTION_TOKEN: ${{ secrets.HML_COLLECTION_TOKEN }}',
+    );
+    expect(requestStep).toContain('Authorization: Bearer $HML_COLLECTION_TOKEN');
+  });
+
+  it('exposes the Daily-6 bearer only to the one read-only HTTP step', () => {
+    expect(getJobEnv(runtimePreflightWorkflow)).not.toContain('secrets.');
+    const requestStep = getNamedStep(
+      runtimePreflightWorkflow,
+      'Execute exactly one authenticated read-only request',
+    );
+    expect(requestStep).toContain('HML_DAILY6_TOKEN: ${{ secrets.HML_DAILY6_TOKEN }}');
+    expect(requestStep).toContain('Authorization: Bearer $HML_DAILY6_TOKEN');
+  });
+});
 
 describe('native Daily-6 scheduler control plane', () => {
   it('accepts only the canonical Supabase dispatch with an immutable HML pin', () => {

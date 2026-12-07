@@ -21,6 +21,14 @@ Limiar é hipótese inicial, não resultado. Calcular por período, segmento, re
 | Precisão | confirmações/revisões conclusivas | revisão, semanal | ≥85% | revisores; dupla revisão |
 | Oportunidade | oportunidades/qualificados revisados | CRM, quinzenal | por oferta | oferta/coorte; comparar |
 
+## Separação entre pontuação e elegibilidade
+
+O score é descritivo e nunca substitui os gates. `evaluateLeadQualification` exige `blockingReasons` explicitamente; `[]` só deve ser informado depois de verificar os controles independentes. O runtime também rejeita ausência/formato inválido como `AMBIGUOUS_RESULT`.
+
+Cada evidência booleana é uma afirmação positiva. Quando for `false`, a avaliação deriva um bloqueio determinístico — atividade incerta/inativa, domínio oficial encontrado, e-mail empresarial não confirmado, contato anterior ou supressão/bounce. Nenhum desses sinais pode ser compensado pelos pontos de outros critérios. Sinal desconhecido deve ser representado por evidência inválida/inconclusiva, nunca por `true`.
+
+`technicalEmail` é um gate técnico adicional, não autorização de canal, identidade, conformidade ou elegibilidade comercial. O LQI não possui caller de produção conhecido; a correção do helper não prova que o pipeline operacional o utilize.
+
 ## Amostragem humana
 
 Revisar score alto, intermediário, rejeitados, falsos positivos, contatos duvidosos e amostras por região/segmento. Mínimo: 30 conclusivos por estrato; se menor, revisar toda a população e registrar limitação. Revisor comercial treinado; 10% recebe segunda revisão. Aprovação exige evidência sanitizada; rejeição usa motivo codificado. Atualizar score somente após análise de coorte aprovada; sortear dentro de estratos para reduzir viés.

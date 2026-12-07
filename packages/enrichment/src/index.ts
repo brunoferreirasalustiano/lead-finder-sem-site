@@ -124,22 +124,25 @@ export type ProviderCallAccountingEntry = {
   retryAfterSeconds?: number;
 };
 
-const recognizedNetworkErrorCodes = new Set([
+const recognizedTimeoutErrorCodes = new Set([
   'ECONNABORTED',
+  'ETIMEDOUT',
+  'UND_ERR_BODY_TIMEOUT',
+  'UND_ERR_CONNECT_TIMEOUT',
+  'UND_ERR_HEADERS_TIMEOUT',
+]);
+
+const recognizedNetworkErrorCodes = new Set([
   'ECONNREFUSED',
   'ECONNRESET',
   'EHOSTUNREACH',
   'EAI_AGAIN',
   'ENETUNREACH',
   'ENOTFOUND',
-  'ETIMEDOUT',
-  'UND_ERR_BODY_TIMEOUT',
-  'UND_ERR_CONNECT_TIMEOUT',
-  'UND_ERR_HEADERS_TIMEOUT',
   'UND_ERR_SOCKET',
 ]);
 
-const hasRecognizedNetworkErrorCode = (error: unknown): boolean => {
+const hasRecognizedErrorCode = (error: unknown, codes: ReadonlySet<string>): boolean => {
   const seen = new Set<object>();
   let current: unknown = error;
 
@@ -147,7 +150,7 @@ const hasRecognizedNetworkErrorCode = (error: unknown): boolean => {
     if (typeof current !== 'object' || current === null || seen.has(current)) return false;
     seen.add(current);
     const cause = current as { code?: unknown; cause?: unknown };
-    if (typeof cause.code === 'string' && recognizedNetworkErrorCodes.has(cause.code.toUpperCase())) return true;
+    if (typeof cause.code === 'string' && codes.has(cause.code.toUpperCase())) return true;
     current = cause.cause;
   }
 
@@ -158,8 +161,10 @@ export const classifyTransportFailure = (
   error: unknown,
   failureStage: SourceFailureStage,
 ): SourceFailureDiagnosticInput => {
-  const timedOut = error instanceof Error && ['AbortError', 'TimeoutError'].includes(error.name);
-  const networkFailure = hasRecognizedNetworkErrorCode(error);
+  const timedOut =
+    (error instanceof Error && ['AbortError', 'TimeoutError'].includes(error.name))
+    || hasRecognizedErrorCode(error, recognizedTimeoutErrorCodes);
+  const networkFailure = !timedOut && hasRecognizedErrorCode(error, recognizedNetworkErrorCodes);
 
   return {
     failureStage,

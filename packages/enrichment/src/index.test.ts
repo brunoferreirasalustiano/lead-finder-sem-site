@@ -24,12 +24,18 @@ describe('enrichment contracts', () => {
     const socketFailure = Object.assign(new TypeError('private transport details'), {
       cause: Object.assign(new Error('private transport details'), { code: 'ECONNRESET' }),
     });
+    const timeoutFailure = Object.assign(new TypeError('private transport details'), {
+      cause: Object.assign(new Error('private transport details'), { code: 'UND_ERR_HEADERS_TIMEOUT' }),
+    });
 
     expect(classifyTransportFailure(bodyConsumed, 'ENRICHMENT_RESPONSE')).toEqual({
       failureStage: 'ENRICHMENT_RESPONSE', failureReason: 'UNKNOWN', retryable: false,
     });
     expect(classifyTransportFailure(socketFailure, 'ENRICHMENT_RESPONSE')).toEqual({
       failureStage: 'ENRICHMENT_RESPONSE', failureReason: 'NETWORK_ERROR', retryable: true,
+    });
+    expect(classifyTransportFailure(timeoutFailure, 'ENRICHMENT_RESPONSE')).toEqual({
+      failureStage: 'ENRICHMENT_RESPONSE', failureReason: 'TIMEOUT', retryable: true,
     });
   });
 

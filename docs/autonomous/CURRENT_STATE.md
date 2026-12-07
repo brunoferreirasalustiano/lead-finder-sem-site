@@ -1,6 +1,222 @@
 # Lead Finder Brasil — Current Autonomous State
 
-Last reconciled: 2026-12-07T19:32:03Z.
+Last reconciled: 2026-12-07T22:15Z.
+
+## A1 privilege and transition hardening — 2026-12-07T22:15Z
+
+This local checkpoint extends the append-only global scheduler fence: the migration now explicitly revokes direct INSERT/UPDATE/DELETE/TRUNCATE from PUBLIC and the runtime roles before restoring only the narrowly required `service_role` column updates. No commit, push, PR, hosted migration, Render operation, scheduler/config change, provider call, Gmail call, or commercial send occurred.
+
+```text
+LOCAL_BRANCH=codex/daily6-accepted-reaper-20261207
+LOCAL_HEAD=2973ca6e8d0489201c711cae18e5f37fd26a36f1
+PATCH_SHA=NONE (uncommitted worktree)
+LOCAL_WORKTREE=UNCOMMITTED_A1_IMPLEMENTATION_AND_TESTS
+
+A1_SERVICE_ROLE_DML=INSERT/DELETE/TRUNCATE REVOKED; table UPDATE revoked; only status/http/error column UPDATE retained
+A1_COLUMN_ACL=INSERT/UPDATE revoked for every table column from PUBLIC and scoped runtime roles; inherited effective rights checked
+A1_DIRECT_DML_TESTS=INTEGRATION_SCRIPT_ADDED_NOT_EXECUTED; direct INSERT/DELETE/identity UPDATE and claimed/terminal status mutations rejected
+A1_TERMINAL_METADATA=INTEGRATION_SCRIPT_ADDED_NOT_EXECUTED; durable GLOBAL_EXECUTION_FENCE_BUSY rejection metadata is immutable
+A1_OLD_FINALIZER_TEST=INTEGRATION_SCRIPT_ADDED_NOT_EXECUTED; discovery runtime finalizer on WORKFLOW_CLAIMED returns false
+A1_SECURITY_DEFINER=INTEGRATION_SCRIPT_ADDED_NOT_EXECUTED; owner schema/table/column privileges, FORCE RLS bypass, search_path and effective EXECUTE ACL checked
+A1_EDGE_42501=UNIT_TEST_PASS; reservation ACL denial fails closed with no direct-table fallback or GitHub dispatch
+A1_SERVICE_ROLE_SELECT=STATIC_INTEGRATION_ASSERTION_PRESENT (expected true for PostgREST filters/representation); database execution pending
+
+FOCUSED_EDGE_AND_MIGRATION_TESTS=31/31 PASS
+FULL_VITEST=135 files PASS / 1 skipped; 5164 passed / 8 skipped
+BUILD=PASS
+LINT=PASS
+INTEGRATION_SCRIPT_TSC=PASS
+PRETTIER=PASS (SQL excluded; no parser configured)
+GIT_DIFF_CHECK=PASS
+POSTGRES_INTEGRATION=NOT RUN; no local DATABASE_URL, Docker, psql, postgres, or pg_ctl available
+CI_POSTGRES16=integration job exists; exact-patch run NOT RUN
+CI_POSTGRES17=job also runs npm run test:integration; exact-patch run NOT RUN
+DENO_CHECK_DAILY6_EDGE=CI step added; local Deno/exact-patch CI NOT RUN
+INDEPENDENT_REVIEW=DESIGN_ACCEPTED / READY_FOR_EVIDENCE_COLLECTION; reviewer did not inspect exact worktree SQL
+
+REMOTE_MAIN=59b1ba13202cf17a2646541e8f61350c0f96e07a (rechecked with ls-remote)
+REMOTE_HML=00edee1bde1ba815ae32920ecf12732fe2a2b098 (rechecked with ls-remote)
+REMOTE_FEATURE_BRANCH=2973ca6e8d0489201c711cae18e5f37fd26a36f1 (same as local HEAD; local diff uncommitted)
+OPEN_FUNCTIONAL_PRS=#369 and #382; FUNCTIONAL_PR_CAP=2; FULL
+NEW_PR=NOT OPENED; branch is HML-lineage, main diff is not a safe PR base, functional PR capacity is full
+
+HOSTED_CHANGES=NONE
+PROVIDER_CALLS=0
+GMAIL_CALLS=0
+REAL_EMAILS_SENT=0
+```
+
+## A1 direct-DML test and CI follow-up — 2026-12-07T21:48Z
+
+This checkpoint adds regression coverage and CI typechecking only; it does not change scheduler runtime behavior or the SQL migration. The worktree remains uncommitted and unpublished. No PostgreSQL connection, hosted migration, Render deployment/restart, scheduler/config change, provider call, Gmail call, or commercial send occurred.
+
+```text
+LOCAL_BRANCH=codex/daily6-accepted-reaper-20261207
+LOCAL_HEAD=2973ca6e8d0489201c711cae18e5f37fd26a36f1
+PATCH_SHA=NONE (uncommitted worktree)
+LOCAL_WORKTREE=UNCOMMITTED_A1_IMPLEMENTATION_AND_TESTS
+
+A1_TERMINAL_TRANSITIONS=SOURCE_LEVEL_PASS; generic finalizer and trigger do not release WORKFLOW_CLAIMED on success or failure
+A1_DIRECT_DML_TESTS=ADDED_NOT_EXECUTED; service_role direct SUCCESS/FAILED updates must raise P0001 and preserve WORKFLOW_CLAIMED/global fence
+A1_IDENTITY_ACL_TESTS=ADDED_NOT_EXECUTED; UPDATE denied for request_identity, correlation_id, dispatch_nonce, scheduled_at, claimed_at
+A1_COMPATIBILITY=NEW_EDGE_OLD_DB_FAIL_CLOSED_TEST_PRESENT; LEGACY_DIRECT_INSERT_DENIED_BY_DATABASE; full cross-version execution NOT RUN
+A1_MIGRATION_IDEMPOTENCE=SQL_APPLIED_TWICE_IN_INTEGRATION_SCRIPT; NOT RUN AGAINST REAL POSTGRES THIS TURN
+A1_MIGRATION_ATOMICITY=ROLLBACK_TEST_PRESENT; NOT RUN AGAINST REAL POSTGRES THIS TURN
+
+CI_POSTGRES16=integration job exists; exact-patch run NOT RUN
+CI_POSTGRES17=job also runs npm run test:integration; exact-patch run NOT RUN
+DENO_CHECK_DAILY6_EDGE=ADDED_TO_EXISTING_CI; local Deno unavailable, exact-patch CI NOT RUN
+
+FOCUSED_MIGRATION_TEST=6/6 PASS
+FULL_VITEST=135 files PASS / 1 skipped; 5163 passed / 8 skipped
+BUILD=PASS
+TYPECHECK=PASS
+INTEGRATION_SCRIPT_TSC=PASS
+LINT=PASS
+PRETTIER=PASS
+NPM_AUDIT=0 vulnerabilities
+GIT_DIFF_CHECK=PASS
+COVERAGE=NOT RUN THIS TURN (previous checkpoint reports 93.11% statements)
+
+INDEPENDENT_LOCAL_DIFF_REVIEW=source-level WORKFLOW_CLAIMED guard PASS; direct-DML evidence gap was identified and test added; database execution still required
+INDEPENDENT_CHAT_REVIEW=latest exact-diff/test update sent; response pending
+
+HML_BRANCH_HEAD=00edee1bde1ba815ae32920ecf12732fe2a2b098 (last observed; not rechecked this turn)
+MAIN_SHA=59b1ba13202cf17a2646541e8f61350c0f96e07a (last observed; not rechecked this turn)
+RENDER_LIVE_SHA=163b6aae13d749387c6834da100b1d149b7c01b6 (last observed; not rechecked this turn)
+SUPABASE_SCHEDULER_FLAGS_AND_CRON=NOT RECHECKED
+READINESS=NOT RECHECKED
+OPEN_FUNCTIONAL_PRS=#369 and #382 (last observed; cap full)
+NEW_PR=NOT OPENED; no patch SHA for review
+
+PROVIDER_CALLS_BY_THIS_WORK=0
+GMAIL_CALLS_BY_THIS_WORK=0
+REAL_EMAILS_SENT_BY_THIS_WORK=0
+HOSTED_MUTATIONS=0
+DAILY6_READY=NO
+NEXT_GATE=obtain exact-diff review; run current patch on PostgreSQL 16/17 CI and Deno check; then reconcile branch lineage and PR capacity before publication or hosted promotion
+```
+
+## A1 verification and operational blockers — 2026-12-07T21:32Z
+
+## A1 verification and operational blockers — 2026-12-07T21:32Z
+
+This is a local-only checkpoint after the A1 review-driven hardening. The local patch is still uncommitted and unpublished. No hosted migration, Render deploy/restart, scheduler/config change, provider call, Gmail call, or commercial send occurred. The independent reviewer chat was asked to review the exact design constraints; no response has been received in this checkpoint.
+
+```text
+LOCAL_BRANCH=codex/daily6-accepted-reaper-20261207
+LOCAL_HEAD=2973ca6e8d0489201c711cae18e5f37fd26a36f1
+LOCAL_WORKTREE=UNCOMMITTED_A1_IMPLEMENTATION_AND_TESTS
+HML_BRANCH_HEAD=00edee1bde1ba815ae32920ecf12732fe2a2b098
+LOCAL_VS_HML=8_COMMITS_AHEAD
+MAIN_SHA=59b1ba13202cf17a2646541e8f61350c0f96e07a
+LOCAL_VS_MAIN=131_BEHIND_380_AHEAD_OF_COMMON_ANCESTOR; DO_NOT_OPEN_PR_TO_MAIN_FROM_THIS_LINEAGE
+RENDER_SERVICE=srv-d9fbpp6rnols73bko9f0 (branch hml/render-supabase-plan-b; autoDeploy=no)
+RENDER_LIVE_SHA=163b6aae13d749387c6834da100b1d149b7c01b6 (deploy dep-db4esnrtqb8s73f1t710; status=live)
+RENDER_VS_HML=DRIFT; HML migration 0078 NOT APPLIED
+SCHEDULER_MAIN=workflow_dispatch only; no GitHub schedule trigger observed
+SCHEDULER_EXPECTED_OPERATIONAL_SHA=5dcd58f33d47768259e95e5c289e2e1a8a72697d
+SUPABASE_SCHEDULER_FLAGS_AND_CRON=NOT RECHECKED (no read connector used)
+READINESS=NOT RECHECKED
+
+A1_GLOBAL_FENCE=partial unique index over CLAIMED, DISPATCH_ACCEPTED, DISPATCH_AMBIGUOUS, WORKFLOW_CLAIMED
+A1_RESERVATION=SECURITY_DEFINER RPC + advisory lock; durable identity/fence conflict; no GitHub dispatch on conflict
+A1_DIRECT_DML=service_role INSERT and table UPDATE revoked; only required status/http/error column updates retained
+A1_POSTCLAIM=generic success/failure cannot release WORKFLOW_CLAIMED; fence intentionally remains occupied pending evidence-based A2
+A1_RELEASE_STATUS=LOCAL ONLY; NOT POSTGRES-INTEGRATION-VERIFIED; NOT APPROVED FOR HOSTED PROMOTION
+OPEN_FUNCTIONAL_PRS=#369 and #382; FUNCTIONAL_PR_CAP=2; FULL
+OPEN_DOC_PRS=#381, #276 (HML base), #221
+NEW_PR=NOT OPENED (branch lineage divergence + functional PR cap full)
+
+FOCUSED_VITEST=30/30 PASS
+FULL_VITEST=135 files PASS / 1 skipped; 5163 passed / 8 skipped
+COVERAGE=93.11% statements; 90.40% branches; 94.07% functions; 96.54% lines
+BUILD=PASS
+TYPECHECK=PASS
+LINT=PASS
+PRETTIER=PASS
+NPM_AUDIT=0 vulnerabilities
+GIT_DIFF_CHECK=PASS
+DISALLOWED_DATABASE_URL_GUARD=PASS (synthetic URL rejected before connect)
+POSTGRES_16_INTEGRATION=NOT RUN (psql and Docker unavailable)
+POSTGRES_17_INTEGRATION=NOT RUN (psql and Docker unavailable)
+MIGRATION_RUNTIME_ACL_ROLLBACK_CONCURRENCY_PROOF=NOT RUN (tests added, no local PostgreSQL)
+
+PROVIDER_CALLS_BY_THIS_WORK=0
+GMAIL_CALLS_BY_THIS_WORK=0
+REAL_EMAILS_SENT_BY_THIS_WORK=0
+HOSTED_MUTATIONS=0
+DAILY6_READY=NO
+NEXT_GATE=obtain independent design review, free a functional PR slot, reconcile an HML-targeted PR lineage, and run the new migration/ACL/concurrency tests in PostgreSQL 16 and 17 CI before any hosted migration or deployment
+```
+
+## A1 local implementation — 2026-12-07T20:58Z
+
+This is a local-only implementation checkpoint following the independent review direction `GO_LOCAL_DEVELOPMENT_ONLY`. It does not change the hosted HML database, Render, scheduler, secrets, or commercial-send settings. No commit, push, PR, merge, or deployment was performed.
+
+```text
+LOCAL_BRANCH=codex/daily6-accepted-reaper-20261207
+LOCAL_BASE_HEAD=2973ca6e8d0489201c711cae18e5f37fd26a36f1
+LOCAL_WORKTREE=UNCOMMITTED_A1_CODE_AND_TESTS
+MIGRATION=0078_daily6_global_execution_fence.sql (local HML lineage only)
+A1_GLOBAL_ACTIVE_STATES=CLAIMED,DISPATCH_ACCEPTED,DISPATCH_AMBIGUOUS,WORKFLOW_CLAIMED
+A1_RESERVATION=SECURITY_DEFINER_RPC_WITH_GLOBAL_ADVISORY_LOCK_AND_UNIQUE_INDEX
+A1_CONFLICT=durable DISPATCH_REJECTED / GLOBAL_EXECUTION_FENCE_BUSY; no GitHub dispatch
+A1_POSTCLAIM_FAILURE=WORKFLOW_CLAIMED cannot be finalized as WORKFLOW_FAILED; unresolved state keeps the fence
+A2=DEFERRED; run-slot start/completion nonce contract not implemented
+LATEST_LOCAL_TEST=71/71 focused Vitest PASS; full Vitest 135 files PASS / 1 skipped, 5160 passed / 8 skipped; npm run build PASS; npm run typecheck PASS; npm run lint PASS; targeted integration-script tsc PASS; Prettier check for supported TS/MD files PASS; SQL excluded because no Prettier SQL parser is configured; git diff --check PASS
+POSTGRES_INTEGRATION=NOT RUN (DATABASE_URL absent; psql and Docker unavailable)
+DENO_TYPECHECK=NOT RUN (Deno unavailable)
+INDEPENDENT_REVIEW=acceptance gates received; implementation review pending, local diff not published
+PR_PUSH_MERGE_DEPLOY=NOT RUN
+HOSTED_MIGRATION_OR_CONFIG=NOT RUN
+PROVIDER_CALLS=0
+GMAIL_CALLS=0
+REAL_EMAILS_SENT=0
+DAILY6_READY=NO
+NEXT_GATE=independent review of the exact patch and PostgreSQL 16/17 integration CI before any PR/promotion decision; open functional PR capacity is full
+```
+
+## Current reconciliation — 2026-12-07T20:15Z
+
+This checkpoint revalidates the existing local branch, Git refs, open PRs, and Render HML service/deploy read-only. It records a parallel independent code review on the exact local HEAD and a synthetic HTTP-disconnect characterization test. Supabase migrations/ACL/scheduler were not rechecked because no Supabase read connector is available in this session.
+
+```text
+LOCAL_BRANCH=codex/daily6-accepted-reaper-20261207
+LOCAL_HEAD=2973ca6e8d0489201c711cae18e5f37fd26a36f1
+LOCAL_WORKTREE=UNCOMMITTED_TEST_AND_DOCUMENTATION_CHECKPOINT
+REMOTE_FEATURE_BRANCH_HEAD=2973ca6e8d0489201c711cae18e5f37fd26a36f1
+MAIN_SHA=59b1ba13202cf17a2646541e8f61350c0f96e07a
+HML_BRANCH_HEAD=00edee1bde1ba815ae32920ecf12732fe2a2b098
+RENDER_SERVICE=srv-d9fbpp6rnols73bko9f0 (LIVE deploy dep-db4esnrtqb8s73f1t710; SHA 163b6aae13d749387c6834da100b1d149b7c01b6; free; autoDeploy=off)
+SCHEDULER_EXPECTED_OPERATIONAL_SHA=5dcd58f33d47768259e95e5c289e2e1a8a72697d
+SHA_ALIGNMENT=FAIL (HML branch, Render live, and scheduler pin differ)
+OPEN_PR_369=YES (dispatcher/diagnostic; existing functional slot)
+OPEN_PR_382=YES (LQI helper; no production caller proven)
+OPEN_PR_381=YES (documentation)
+OPEN_FUNCTIONAL_PR_COUNT=2; FUNCTIONAL_PR_CAP=2; PR_CAPACITY=FULL
+SUPABASE_HOSTED_STATE=NOT RECHECKED; NO HOSTED MUTATION
+
+INDEPENDENT_REVIEW_BASE=2973ca6e8d0489201c711cae18e5f37fd26a36f1
+INDEPENDENT_REVIEW=CHANGES_REQUESTED
+F029_CROSS_SLOT_FENCE=P1 STRUCTURAL GAP CONFIRMED; no live collision incident proven
+F030_HTTP_TIMEOUT_SERVER_CONTINUATION=P1 STRUCTURAL RISK; synthetic Fastify test confirms handler continues after client abort; hosted runtime continuation not proven
+F023_EMAIL_EVIDENCE_MATERIALIZATION_ORDER=P1 STRUCTURAL GAP; production impact not measured
+F024_CONTACT_EVIDENCE_ASSOCIATION=P1 STRUCTURAL GAP; misattribution incident not proven
+P0_CONFIRMED=0
+
+LATEST_TESTED_CODE_HEAD=2973ca6e8d0489201c711cae18e5f37fd26a36f1 plus uncommitted test-only change
+LATEST_TESTED_CODE_CI=47898753232 SUCCESS (exact code SHA; multiarch skipped)
+LATEST_LOCAL_TEST=apps/api/src/daily6-run-slot-abort.test.ts 1/1 PASS; app.test.ts + abort test 49/49 PASS; npm run typecheck PASS; targeted ESLint PASS; git diff --check PASS
+CODE_CHANGED_THIS_RECONCILIATION=TEST_ONLY (apps/api/src/daily6-run-slot-abort.test.ts; no runtime behavior changed)
+DOCUMENTATION_CHANGE=docs/autonomous/TEAM.md and docs/autonomous/CURRENT_STATE.md (uncommitted)
+PROVIDER_CALLS=0
+GMAIL_CALLS=0
+REAL_EMAILS_SENT=0
+HOSTED_WRITES=0
+DAILY6_READY=NO
+NEXT_GATE=confirm migration lineage/PR capacity, then implement the global fence and remote-execution lifecycle in separate reviewed cycles; `WORKFLOW_FAILED` must not release a run-slot that may have started
+```
 
 ## Current reconciliation — 2026-12-07T19:32Z
 

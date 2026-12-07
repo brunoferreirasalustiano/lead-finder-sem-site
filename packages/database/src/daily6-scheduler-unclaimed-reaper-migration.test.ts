@@ -12,6 +12,10 @@ const integration = await readFile(
   new URL('../../../scripts/daily6-scheduler-orphan-reaper.integration.ts', import.meta.url),
   'utf8',
 );
+const terminalizationIntegration = await readFile(
+  new URL('../../../scripts/daily6-scheduler-terminalization.integration.ts', import.meta.url),
+  'utf8',
+);
 const schedulerCore = await readFile(
   new URL('../../../deploy/supabase/functions/daily6-github-scheduler/core.ts', import.meta.url),
   'utf8',
@@ -89,22 +93,29 @@ describe('Daily-6 unclaimed-dispatch reaper migration', () => {
   });
 
   it('limits mutating integration fixtures to a dedicated local or ephemeral CI database', () => {
-    expect(integration).toContain("database.protocol === 'postgres:'");
-    expect(integration).toContain("database.protocol === 'postgresql:'");
-    expect(integration).toContain("databaseName === 'daily6_orphan_reaper_test'");
-    expect(integration).toContain("process.env['GITHUB_ACTIONS'] === 'true'");
-    expect(integration).toContain("process.env['CI'] === 'true'");
-    expect(integration).toContain("process.env['DAILY6_ORPHAN_REAPER_TEST_DATABASE'] !== 'true'");
+    for (const script of [integration, terminalizationIntegration]) {
+      expect(script).toContain("database.protocol === 'postgres:'");
+      expect(script).toContain("database.protocol === 'postgresql:'");
+      expect(script).toContain("databaseName === 'daily6_orphan_reaper_test'");
+      expect(script).toContain("process.env['GITHUB_ACTIONS'] === 'true'");
+      expect(script).toContain("process.env['CI'] === 'true'");
+      expect(script).toContain(
+        "process.env['DAILY6_SCHEDULER_INTEGRATION_TEST_DATABASE'] !== 'true'",
+      );
+      expect(script).toContain('TRUNCATE TABLE public.daily6_scheduler_dispatches');
+    }
     expect(integration).toContain('append-only');
   });
 
   it('enables the explicit database opt-in for both PostgreSQL integration passes', () => {
-    expect(ciWorkflow.match(/DAILY6_ORPHAN_REAPER_TEST_DATABASE: 'true'/gu)).toHaveLength(2);
-    expect(ciWorkflow).toMatch(
-      /Run deterministic integration — first pass\n\s+env:\n\s+DAILY6_ORPHAN_REAPER_TEST_DATABASE: 'true'/u,
+    expect(ciWorkflow.match(/DAILY6_SCHEDULER_INTEGRATION_TEST_DATABASE: 'true'/gu)).toHaveLength(
+      2,
     );
     expect(ciWorkflow).toMatch(
-      /Verify narrow role and migration behavior on PostgreSQL 17\n\s+env:\n\s+DAILY6_ORPHAN_REAPER_TEST_DATABASE: 'true'/u,
+      /Run deterministic integration — first pass\n\s+env:\n\s+DAILY6_SCHEDULER_INTEGRATION_TEST_DATABASE: 'true'/u,
+    );
+    expect(ciWorkflow).toMatch(
+      /Verify narrow role and migration behavior on PostgreSQL 17\n\s+env:\n\s+DAILY6_SCHEDULER_INTEGRATION_TEST_DATABASE: 'true'/u,
     );
   });
 });

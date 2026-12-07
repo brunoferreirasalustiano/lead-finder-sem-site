@@ -129,29 +129,44 @@ async function claimLedger(
 ) {
   const baseUrl = validatedSupabaseBaseUrl();
   const serviceRoleKey = requiredEnv('SUPABASE_SERVICE_ROLE_KEY');
-  const response = await fetch(
-    new URL('/rest/v1/daily6_scheduler_dispatches?on_conflict=request_identity', baseUrl),
-    {
-      method: 'POST',
-      headers: {
-        apikey: serviceRoleKey,
-        authorization: `Bearer ${serviceRoleKey}`,
-        'content-type': 'application/json',
-        prefer: 'resolution=ignore-duplicates,return=representation',
-      },
-      body: JSON.stringify({
-        request_identity: slot.requestIdentity,
-        correlation_id: correlationId,
-        dispatch_nonce: nonce,
-        scheduled_at: slot.scheduledAt,
-        status: 'CLAIMED',
-      }),
-      signal: AbortSignal.timeout(10_000),
+  const response = await fetch(new URL('/rest/v1/rpc/reserve_daily6_scheduler_dispatch', baseUrl), {
+    method: 'POST',
+    headers: {
+      apikey: serviceRoleKey,
+      authorization: `Bearer ${serviceRoleKey}`,
+      'content-type': 'application/json',
     },
-  );
+    body: JSON.stringify({
+      p_request_identity: slot.requestIdentity,
+      p_correlation_id: correlationId,
+      p_dispatch_nonce: nonce,
+      p_scheduled_at: slot.scheduledAt,
+    }),
+    signal: AbortSignal.timeout(10_000),
+  });
   if (!response.ok) throw new Error('LEDGER_CLAIM_FAILED');
-  const rows = (await response.json()) as unknown[];
-  if (rows.length !== 1) throw new Error('LEDGER_IDENTITY_ALREADY_EXISTS');
+  let body: unknown;
+  try {
+    body = await response.json();
+  } catch {
+    throw new Error('LEDGER_RESERVATION_INVALID_RESPONSE');
+  }
+  if (!Array.isArray(body) || body.length !== 1) {
+    throw new Error('LEDGER_RESERVATION_INVALID_RESPONSE');
+  }
+  const reservation: unknown = body[0];
+  if (
+    typeof reservation !== 'object' ||
+    reservation === null ||
+    !('reservation_status' in reservation)
+  ) {
+    throw new Error('LEDGER_RESERVATION_INVALID_RESPONSE');
+  }
+  const status = (reservation as { reservation_status?: unknown }).reservation_status;
+  if (status === 'CLAIMED') return;
+  if (status === 'IDENTITY_ALREADY_EXISTS') throw new Error('LEDGER_IDENTITY_ALREADY_EXISTS');
+  if (status === 'GLOBAL_EXECUTION_FENCE_BUSY') throw new Error('GLOBAL_EXECUTION_FENCE_BUSY');
+  throw new Error('LEDGER_RESERVATION_INVALID_RESPONSE');
 }
 
 async function reapExpiredUnclaimedDispatches(): Promise<number> {
@@ -316,8 +331,19 @@ async function dispatch(now: Date): Promise<Response> {
   try {
     await claimLedger(slot, correlationId, nonce);
   } catch (error) {
-    const errorClass = error instanceof Error ? error.message : 'LEDGER_CLAIM_FAILED';
-    const status = errorClass === 'LEDGER_IDENTITY_ALREADY_EXISTS' ? 409 : 503;
+    const candidate = error instanceof Error ? error.message : '';
+    const errorClass = [
+      'LEDGER_IDENTITY_ALREADY_EXISTS',
+      'GLOBAL_EXECUTION_FENCE_BUSY',
+      'LEDGER_RESERVATION_INVALID_RESPONSE',
+    ].includes(candidate)
+      ? candidate
+      : 'LEDGER_CLAIM_FAILED';
+    const status =
+      errorClass === 'LEDGER_IDENTITY_ALREADY_EXISTS' ||
+      errorClass === 'GLOBAL_EXECUTION_FENCE_BUSY'
+        ? 409
+        : 503;
     return json(status, { status: 'FAIL_CLOSED', errorClass });
   }
 

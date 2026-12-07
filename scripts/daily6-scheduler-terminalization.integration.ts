@@ -4,6 +4,25 @@ import postgres from 'postgres';
 
 const databaseUrl = process.env['DATABASE_URL'];
 if (!databaseUrl) throw new Error('DATABASE_URL is required');
+const database = new URL(databaseUrl);
+const databaseHost = database.hostname.toLowerCase();
+const databaseName = database.pathname.replace(/^\//u, '').toLowerCase();
+const isPostgresUrl = database.protocol === 'postgres:' || database.protocol === 'postgresql:';
+const ciDisposableDatabase =
+  databaseName === 'leadfinder' &&
+  process.env['GITHUB_ACTIONS'] === 'true' &&
+  process.env['CI'] === 'true';
+const localDisposableDatabase = databaseName === 'daily6_orphan_reaper_test';
+if (
+  !isPostgresUrl ||
+  !['127.0.0.1', 'localhost', 'postgres', '::1', '[::1]'].includes(databaseHost) ||
+  !(ciDisposableDatabase || localDisposableDatabase) ||
+  process.env['DAILY6_SCHEDULER_INTEGRATION_TEST_DATABASE'] !== 'true'
+) {
+  throw new Error(
+    'Only an explicitly designated disposable local or CI PostgreSQL database is allowed',
+  );
+}
 
 const migration = await readFile(
   new URL(
@@ -12,20 +31,21 @@ const migration = await readFile(
   ),
   'utf8',
 );
+const globalFenceMigration = await readFile(
+  new URL('../database/migrations/0078_daily6_global_execution_fence.sql', import.meta.url),
+  'utf8',
+);
 const primary = postgres(databaseUrl, { max: 1 });
 const secondary = postgres(databaseUrl, { max: 1 });
 const dayOffset = Number.parseInt(crypto.randomUUID().slice(0, 8), 16) % 10_000;
-const testDay = new Date(Date.UTC(2050, 0, 1) + dayOffset * 86_400_000)
-  .toISOString()
-  .slice(0, 10);
+const testDay = new Date(Date.UTC(2050, 0, 1) + dayOffset * 86_400_000).toISOString().slice(0, 10);
 const scheduledHour: Record<'09' | '13' | '16', string> = {
   '09': '12',
   '13': '16',
   '16': '19',
 };
 
-const identity = (slot: '09' | '13' | '16') =>
-  `${testDay}|${slot}|campinas-sp|daily6-v1`;
+const identity = (slot: '09' | '13' | '16') => `${testDay}|${slot}|campinas-sp|daily6-v1`;
 
 async function insertAccepted(slot: '09' | '13' | '16') {
   const dispatchNonce = crypto.randomUUID();
@@ -63,6 +83,10 @@ const incidentDispatches = [
 ] as const;
 
 try {
+  // These append-only scheduler rows are test fixtures; this script is guarded
+  // to an explicitly disposable database before any connection is opened.
+  await primary`TRUNCATE TABLE public.daily6_scheduler_dispatches`;
+
   for (const incident of incidentDispatches) {
     await primary`
       INSERT INTO public.daily6_scheduler_dispatches
@@ -72,11 +96,17 @@ try {
          ${incident.scheduledAt}::timestamptz, 'DISPATCH_ACCEPTED', 204)
       ON CONFLICT (request_identity) DO NOTHING
     `;
+
+    // Replaying the historical migration one identity at a time keeps the
+    // fixture compatible with the global one-active-dispatch constraint.
+    await primary.unsafe(migration);
+    await primary.unsafe(migration);
   }
 
-  // The migration must remain replay-safe after the complete historical chain.
-  await primary.unsafe(migration);
-  await primary.unsafe(migration);
+  // Re-apply the latest contract after historical migration replay so tests
+  // never leave the database with the older, unsafe transition guard.
+  await primary.unsafe(globalFenceMigration);
+  await primary.unsafe(globalFenceMigration);
 
   for (const incident of incidentDispatches) {
     assert.equal(await statusFor(incident.nonce), 'WORKFLOW_FAILED');
@@ -132,9 +162,46 @@ try {
       ) AS finalized
     `,
   ]);
-  assert.equal(finalizeResult[0]?.finalized, true);
-  assert.equal(typeof claimResult[0]?.claimed, 'boolean');
-  assert.equal(await statusFor(concurrentNonce), 'WORKFLOW_FAILED');
+  if (claimResult[0]?.claimed) {
+    assert.equal(finalizeResult[0]?.finalized, false);
+    assert.equal(await statusFor(concurrentNonce), 'WORKFLOW_CLAIMED');
+    const successfulFinalization = await primary<{ finalized: boolean }[]>`
+      SELECT lead_finder_internal.finalize_daily6_scheduler_dispatch(
+        ${concurrentNonce}::uuid,
+        'WORKFLOW_SUCCEEDED'
+      ) AS finalized
+    `;
+    assert.equal(successfulFinalization[0]?.finalized, false);
+  } else {
+    assert.equal(finalizeResult[0]?.finalized, true);
+    assert.equal(await statusFor(concurrentNonce), 'WORKFLOW_FAILED');
+  }
+
+  const retainedClaimNonce = claimResult[0]?.claimed ? concurrentNonce : await insertAccepted('16');
+  if (!claimResult[0]?.claimed) {
+    const retainedClaim = await primary<{ claimed: boolean }[]>`
+      SELECT lead_finder_internal.claim_daily6_scheduler_dispatch(
+        ${identity('16')},
+        ${retainedClaimNonce}::uuid
+      ) AS claimed
+    `;
+    assert.equal(retainedClaim[0]?.claimed, true);
+  }
+  const genericSuccess = await primary<{ finalized: boolean }[]>`
+    SELECT lead_finder_internal.finalize_daily6_scheduler_dispatch(
+      ${retainedClaimNonce}::uuid,
+      'WORKFLOW_SUCCEEDED'
+    ) AS finalized
+  `;
+  const genericFailure = await primary<{ finalized: boolean }[]>`
+    SELECT lead_finder_internal.finalize_daily6_scheduler_dispatch(
+      ${retainedClaimNonce}::uuid,
+      'WORKFLOW_FAILED'
+    ) AS finalized
+  `;
+  assert.equal(genericSuccess[0]?.finalized, false);
+  assert.equal(genericFailure[0]?.finalized, false);
+  assert.equal(await statusFor(retainedClaimNonce), 'WORKFLOW_CLAIMED');
 
   const publicAcl = await primary<{ public_execute: boolean }[]>`
     SELECT EXISTS (
@@ -173,6 +240,10 @@ try {
     assert.equal(privileges[0]?.function_execute, true);
     assert.equal(privileges[0]?.table_select, false);
   }
+
+  // This integration verifies an intentionally retained global fence, then
+  // clears only the explicitly disposable test ledger for later CI steps.
+  await primary`TRUNCATE TABLE public.daily6_scheduler_dispatches`;
 } finally {
   await Promise.all([primary.end(), secondary.end()]);
 }

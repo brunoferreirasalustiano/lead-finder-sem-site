@@ -78,6 +78,7 @@ jobs:
       - uses: denoland/setup-deno@v2
         with: { deno-version: v2.x }
       - run: deno check deploy/supabase/functions/process-lead-batch/index.ts
+      - run: deno check deploy/supabase/functions/daily6-github-scheduler/index.ts
       - name: Validate Docker Compose
         env:
           POSTGRES_PASSWORD: ci-not-a-secret
@@ -272,7 +273,7 @@ jobs:
         run: npm run test:restore-suppression
       - name: Run deterministic integration — first pass
         env:
-          DAILY6_ORPHAN_REAPER_TEST_DATABASE: 'true'
+          DAILY6_SCHEDULER_INTEGRATION_TEST_DATABASE: 'true'
         run: npm run test:integration
       - name: Verify discovery ACL upgrade and expired lease recovery twice
         run: |
@@ -382,7 +383,7 @@ jobs:
           npm run test:collection-source-diagnostics-acl
       - name: Verify narrow role and migration behavior on PostgreSQL 17
         env:
-          DAILY6_ORPHAN_REAPER_TEST_DATABASE: 'true'
+          DAILY6_SCHEDULER_INTEGRATION_TEST_DATABASE: 'true'
         run: |
           npm run test:narrow-contact-resolution
           npm run test:integration

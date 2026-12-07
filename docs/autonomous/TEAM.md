@@ -77,3 +77,13 @@ QA / DevOps / SRE: Terra for deterministic validation and operations
 Documentation: Lua or Terra
 Independent review: a separate agent from the implementation owner
 ```
+
+## Parallel review with the repository-analysis chat
+
+The coordinator may use the existing ChatGPT chat **“Análise profunda do repositório”** as an independent, read-only architecture and code reviewer. This chat is advisory, not a source of truth or an approval authority.
+
+For each bounded review, send only the repository and exact branch/HEAD SHA, the relevant diff or narrow design question, test/CI evidence and what was not run, plus explicit constraints against secrets, lead PII, provider calls, Gmail/WhatsApp, hosted database writes, deploys, or scheduler/config changes.
+
+The coordinator independently verifies every claim against the exact local or remote revision, separates facts from hypotheses, and records the result in `CURRENT_STATE.md`. Reviewer recommendations do not authorize merge, deployment, hosted migrations, secret/config changes, or commercial activity. Avoid overlapping edits while that chat reviews a diff; local read-only work may continue. Send a concise follow-up after a test or fix so the reviewer can challenge the new evidence.
+
+This is an asynchronous collaboration loop, not an always-on background service. The coordinator advances one bounded cycle at a time, checkpoints after each gate, and resumes on the next active work turn; it must not claim unattended monitoring or continuous execution outside an active session.

@@ -132,6 +132,17 @@ type RuntimeRoleMembership = Readonly<{
   has_role_membership: boolean;
   non_superuser_member_of_runtime_role: boolean;
 }>;
+export type HmlTargetFailureReason =
+  | 'INVALID_URL'
+  | 'UNSUPPORTED_PROTOCOL'
+  | 'URL_OPTIONS_PRESENT'
+  | 'UNEXPECTED_PORT'
+  | 'UNEXPECTED_DATABASE'
+  | 'PROJECT_REFERENCE_MISMATCH'
+  | 'HOST_NOT_ALLOWED'
+  | 'PRINCIPAL_MISMATCH';
+type HmlProjectTargetResult =
+  Readonly<{ status: 'PASS' }> | Readonly<{ status: 'FAIL'; reason: HmlTargetFailureReason }>;
 type SqlClient = ReturnType<typeof postgres>;
 type ReservedSqlClient = Awaited<ReturnType<SqlClient['reserve']>>;
 
@@ -141,33 +152,60 @@ function normalizeMigrationName(value: unknown): string {
     .replace(/\.sql$/i, '');
 }
 
-export function matchesExpectedHmlProject(
+export function classifyExpectedHmlProject(
   connectionString: string,
   projectRef = expectedProjectRef,
-): boolean {
+): HmlProjectTargetResult {
   try {
     const url = new URL(connectionString);
-    if (!['postgres:', 'postgresql:'].includes(url.protocol)) return false;
+    if (!['postgres:', 'postgresql:'].includes(url.protocol)) {
+      return { status: 'FAIL', reason: 'UNSUPPORTED_PROTOCOL' };
+    }
     // Do not allow postgres-js connection options in the URL to override the
     // host, user, or database that this guard validates below.
-    if (url.search || url.hash) return false;
+    if (url.search || url.hash) {
+      return { status: 'FAIL', reason: 'URL_OPTIONS_PRESENT' };
+    }
 
     const host = url.hostname.toLowerCase();
     const user = decodeURIComponent(url.username).toLowerCase();
     const ref = projectRef.toLowerCase();
-    const directRuntimeUser = user === 'lead_finder_discovery_runtime';
-    const poolerRuntimeUser = user === `lead_finder_discovery_runtime.${ref}`;
+    const runtimeRole = 'lead_finder_discovery_runtime';
+    const directRuntimeUser = user === runtimeRole;
+    const poolerRuntimeUser = user === `${runtimeRole}.${ref}`;
     const directHost = host === `db.${ref}.supabase.co`;
     const poolerHost = /^[a-z0-9-]+\.pooler\.supabase\.com$/.test(host);
     const allowedPort = ['', '5432', '6543'].includes(url.port);
     const expectedDatabase = decodeURIComponent(url.pathname) === '/postgres';
 
-    if (!allowedPort || !expectedDatabase) return false;
-    if (directHost) return directRuntimeUser;
-    return poolerHost && poolerRuntimeUser;
+    if (!allowedPort) return { status: 'FAIL', reason: 'UNEXPECTED_PORT' };
+    if (!expectedDatabase) return { status: 'FAIL', reason: 'UNEXPECTED_DATABASE' };
+    if (directHost) {
+      return directRuntimeUser
+        ? { status: 'PASS' }
+        : { status: 'FAIL', reason: 'PRINCIPAL_MISMATCH' };
+    }
+    if (poolerHost) {
+      if (poolerRuntimeUser) return { status: 'PASS' };
+      if (user.startsWith(`${runtimeRole}.`)) {
+        return { status: 'FAIL', reason: 'PROJECT_REFERENCE_MISMATCH' };
+      }
+      return { status: 'FAIL', reason: 'PRINCIPAL_MISMATCH' };
+    }
+    if (/^db\.[a-z0-9-]+\.supabase\.co$/.test(host)) {
+      return { status: 'FAIL', reason: 'PROJECT_REFERENCE_MISMATCH' };
+    }
+    return { status: 'FAIL', reason: 'HOST_NOT_ALLOWED' };
   } catch {
-    return false;
+    return { status: 'FAIL', reason: 'INVALID_URL' };
   }
+}
+
+export function matchesExpectedHmlProject(
+  connectionString: string,
+  projectRef = expectedProjectRef,
+): boolean {
+  return classifyExpectedHmlProject(connectionString, projectRef).status === 'PASS';
 }
 
 export function summarizeMigrationRegistries(
@@ -379,7 +417,10 @@ export function collectionJobsPoliciesMatchContract(
   });
 }
 
-export function safeFailureResult(stage: string): Record<string, unknown> {
+export function safeFailureResult(
+  stage: string,
+  targetFailureReason?: HmlTargetFailureReason,
+): Record<string, unknown> {
   const allowedStages = new Set([
     'CONFIG',
     'TARGET_CHECK',
@@ -411,6 +452,7 @@ export function safeFailureResult(stage: string): Record<string, unknown> {
     gmailCalls: 0,
     whatsappCalls: 0,
     commercialSends: 0,
+    ...(stage === 'TARGET_CHECK' && targetFailureReason ? { targetFailureReason } : {}),
   };
 }
 
@@ -1013,8 +1055,9 @@ async function main(): Promise<void> {
     return;
   }
 
-  if (!matchesExpectedHmlProject(connectionString)) {
-    emit(safeFailureResult('TARGET_CHECK'), 1);
+  const target = classifyExpectedHmlProject(connectionString);
+  if (target.status !== 'PASS') {
+    emit(safeFailureResult('TARGET_CHECK', target.reason), 1);
     return;
   }
 

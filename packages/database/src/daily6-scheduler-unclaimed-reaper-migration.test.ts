@@ -20,6 +20,10 @@ const ciWorkflow = await readFile(
   new URL('../../../.github/workflows/ci.yml', import.meta.url),
   'utf8',
 ).then((content) => content.replaceAll('\r\n', '\n'));
+const reaperFunction = migration.slice(
+  migration.indexOf('CREATE OR REPLACE FUNCTION public.reap_daily6_unclaimed_dispatches()'),
+  migration.indexOf('REVOKE ALL ON FUNCTION public.reap_daily6_unclaimed_dispatches()'),
+);
 
 describe('Daily-6 unclaimed-dispatch reaper migration', () => {
   it('exposes only the narrow RPC through the already exposed public schema', () => {
@@ -54,6 +58,9 @@ describe('Daily-6 unclaimed-dispatch reaper migration', () => {
     expect(migration).toContain("WHEN 'CLAIMED' THEN 'DISPATCH_OUTCOME_NOT_RECORDED_BY_DEADLINE'");
     expect(migration).toContain("'WORKFLOW_CLAIM_NOT_OBSERVED_BY_DEADLINE'");
     expect(migration).toContain('daily6_scheduler_dispatches_unclaimed_scheduled_at_idx');
+    expect(reaperFunction).toContain("split_part(request_identity, '|', 2) IN ('09', '13', '16')");
+    expect(reaperFunction).toContain(") = split_part(request_identity, '|', 1)");
+    expect(reaperFunction).toContain(") = split_part(request_identity, '|', 2) || ':07'");
     expect(migration).not.toContain('GMAIL');
     expect(migration).not.toContain('provider');
   });

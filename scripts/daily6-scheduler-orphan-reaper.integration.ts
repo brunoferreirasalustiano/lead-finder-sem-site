@@ -105,6 +105,11 @@ async function expiredUnclaimedCount() {
     'SELECT count(*)::integer AS count ' +
       'FROM public.daily6_scheduler_dispatches ' +
       "WHERE status IN ('CLAIMED', 'DISPATCH_ACCEPTED') " +
+      "AND split_part(request_identity, '|', 2) IN ('09', '13', '16') " +
+      "AND to_char(scheduled_at AT TIME ZONE 'America/Sao_Paulo', 'YYYY-MM-DD') = " +
+      "split_part(request_identity, '|', 1) " +
+      "AND to_char(scheduled_at AT TIME ZONE 'America/Sao_Paulo', 'HH24:MI') = " +
+      "split_part(request_identity, '|', 2) || ':07' " +
       "AND clock_timestamp() >= (((scheduled_at AT TIME ZONE 'America/Sao_Paulo')::date " +
       "+ CASE split_part(request_identity, '|', 2) " +
       "WHEN '09' THEN TIME '13:10' WHEN '13' THEN TIME '15:10' " +
@@ -159,6 +164,21 @@ try {
     0,
     '13',
   );
+  const mismatchedReaperScheduleDate = await insertDispatch(
+    14,
+    '09',
+    'DISPATCH_ACCEPTED',
+    expiredTestDay,
+    1,
+  );
+  const mismatchedReaperScheduleTime = await insertDispatch(
+    15,
+    '09',
+    'DISPATCH_ACCEPTED',
+    expiredTestDay,
+    0,
+    '13',
+  );
   const staleAmbiguous = await insertDispatch(5, '09', 'DISPATCH_AMBIGUOUS');
   const staleWorkflowClaimed = await insertDispatch(6, '13', 'WORKFLOW_CLAIMED');
 
@@ -198,6 +218,14 @@ try {
   });
   assert.deepEqual(await statusFor(staleWorkflowClaimed.nonce), {
     status: 'WORKFLOW_CLAIMED',
+    error_class: null,
+  });
+  assert.deepEqual(await statusFor(mismatchedReaperScheduleDate.nonce), {
+    status: 'DISPATCH_ACCEPTED',
+    error_class: null,
+  });
+  assert.deepEqual(await statusFor(mismatchedReaperScheduleTime.nonce), {
+    status: 'DISPATCH_ACCEPTED',
     error_class: null,
   });
   assert.equal(await reap(), 0);

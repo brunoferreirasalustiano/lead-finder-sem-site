@@ -103,6 +103,15 @@ BEGIN
          END,
          updated_at = clock_timestamp()
    WHERE status IN ('CLAIMED', 'DISPATCH_ACCEPTED')
+     AND split_part(request_identity, '|', 2) IN ('09', '13', '16')
+     AND to_char(
+       scheduled_at AT TIME ZONE 'America/Sao_Paulo',
+       'YYYY-MM-DD'
+     ) = split_part(request_identity, '|', 1)
+     AND to_char(
+       scheduled_at AT TIME ZONE 'America/Sao_Paulo',
+       'HH24:MI'
+     ) = split_part(request_identity, '|', 2) || ':07'
      AND clock_timestamp() >= (
        (
          (scheduled_at AT TIME ZONE 'America/Sao_Paulo')::date

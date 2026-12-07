@@ -224,6 +224,9 @@ try {
       table_access: boolean;
       private_schema_access: boolean;
       record_execute: boolean;
+      table_acl: string | null;
+      table_owner: string;
+      inherited_roles: string | null;
     }[]>`
       select
         has_table_privilege(
@@ -236,8 +239,23 @@ try {
           'service_role',
           'public.record_precontact_email_delivery_suppression(text,text,text,character,timestamptz)',
           'EXECUTE'
-        ) record_execute`)[0]!;
-    assert.equal(serviceAcl.table_access, false);
+        ) record_execute,
+        (select relation.relacl::text
+          from pg_class relation
+          where relation.oid='public.email_precontact_delivery_suppressions'::regclass
+        ) table_acl,
+        (select owner_role.rolname
+          from pg_class relation
+          join pg_roles owner_role on owner_role.oid=relation.relowner
+          where relation.oid='public.email_precontact_delivery_suppressions'::regclass
+        ) table_owner,
+        (select string_agg(granted_role.rolname,',' order by granted_role.rolname)
+          from pg_auth_members membership
+          join pg_roles granted_role on granted_role.oid=membership.roleid
+          join pg_roles member_role on member_role.oid=membership.member
+          where member_role.rolname='service_role'
+        ) inherited_roles`)[0]!;
+    assert.equal(serviceAcl.table_access, false, JSON.stringify(serviceAcl));
     assert.equal(serviceAcl.private_schema_access, false);
     assert.equal(serviceAcl.record_execute, true);
   }

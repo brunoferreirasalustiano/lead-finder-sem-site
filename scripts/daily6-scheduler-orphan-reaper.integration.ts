@@ -1008,7 +1008,10 @@ try {
       directTransition.message,
       new RegExp(`DAILY6_SCHEDULER_INVALID_TRANSITION:WORKFLOW_CLAIMED->${terminalStatus}`, 'u'),
     );
-    assert.equal(await statusFor(recentAccepted.nonce), 'WORKFLOW_CLAIMED');
+    assert.deepEqual(await statusFor(recentAccepted.nonce), {
+      status: 'WORKFLOW_CLAIMED',
+      error_class: null,
+    });
     assert.equal(await activeFenceCount(), 1);
   }
 

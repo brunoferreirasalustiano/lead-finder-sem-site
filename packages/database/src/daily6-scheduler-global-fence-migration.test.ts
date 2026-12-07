@@ -100,6 +100,18 @@ describe('Daily-6 global execution fence migration', () => {
     );
   });
 
+  it('keeps the legacy finalizer callable only by the discovery runtime', () => {
+    expect(migration).toContain(
+      'REVOKE ALL ON FUNCTION lead_finder_internal.finalize_daily6_scheduler_dispatch(uuid, text)\n  FROM PUBLIC',
+    );
+    expect(migration).toContain(
+      'REVOKE ALL ON FUNCTION lead_finder_internal.finalize_daily6_scheduler_dispatch(uuid, text) FROM %I',
+    );
+    expect(migration).toContain(
+      'GRANT EXECUTE ON FUNCTION lead_finder_internal.finalize_daily6_scheduler_dispatch(uuid, text)\n      TO lead_finder_discovery_runtime',
+    );
+  });
+
   it('makes the reservation RPC the only direct row admission path', () => {
     expect(migration).toContain(
       'REVOKE INSERT, UPDATE, DELETE, TRUNCATE\n    ON TABLE public.daily6_scheduler_dispatches FROM PUBLIC',

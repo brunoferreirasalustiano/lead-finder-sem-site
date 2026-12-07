@@ -124,6 +124,32 @@ $$;
 REVOKE ALL ON FUNCTION lead_finder_internal.finalize_daily6_scheduler_dispatch(uuid, text)
   FROM PUBLIC;
 
+DO $$
+DECLARE
+  role_name text;
+BEGIN
+  FOREACH role_name IN ARRAY ARRAY[
+    'anon',
+    'authenticated',
+    'lead_finder_api_runtime',
+    'lead_finder_discovery_runtime',
+    'service_role'
+  ] LOOP
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = role_name) THEN
+      EXECUTE format(
+        'REVOKE ALL ON FUNCTION lead_finder_internal.finalize_daily6_scheduler_dispatch(uuid, text) FROM %I',
+        role_name
+      );
+    END IF;
+  END LOOP;
+
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'lead_finder_discovery_runtime') THEN
+    GRANT EXECUTE ON FUNCTION lead_finder_internal.finalize_daily6_scheduler_dispatch(uuid, text)
+      TO lead_finder_discovery_runtime;
+  END IF;
+END
+$$;
+
 CREATE OR REPLACE FUNCTION public.reserve_daily6_scheduler_dispatch(
   p_request_identity text,
   p_correlation_id uuid,

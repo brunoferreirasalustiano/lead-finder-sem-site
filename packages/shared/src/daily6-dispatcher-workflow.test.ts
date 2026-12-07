@@ -6,11 +6,59 @@ const workflow = await readFile(
   'utf8',
 );
 
+const step = (name: string): string => {
+  const start = workflow.indexOf(`      - name: ${name}`);
+  if (start < 0) return '';
+  const next = workflow.indexOf('\n      - ', start + 1);
+  return workflow.slice(start, next < 0 ? workflow.length : next);
+};
+
 const gateStart = workflow.indexOf('- name: Verify Daily-6 operational authorization gate');
 const postStart = workflow.indexOf('- name: Run one authenticated native Daily-6 slot');
 const gate = workflow.slice(gateStart, postStart);
 
 describe('native Daily-6 scheduler authorization gate', () => {
+  it('scopes runtime credentials to the steps that consume them', () => {
+    const jobEnvStart = workflow.indexOf('    env:', workflow.indexOf('jobs:\n  dispatch:'));
+    const stepsStart = workflow.indexOf('\n    steps:', jobEnvStart);
+    const jobEnv = workflow.slice(jobEnvStart, stepsStart);
+    expect(jobEnvStart).toBeGreaterThanOrEqual(0);
+    expect(stepsStart).toBeGreaterThan(jobEnvStart);
+    expect(jobEnv).not.toContain('secrets.');
+
+    expect(step('Verify loaded Daily-6 runtime contract')).toContain(
+      'HML_DAILY6_TOKEN: ${{ secrets.HML_DAILY6_TOKEN }}',
+    );
+    expect(step('Verify dedicated discovery authentication')).toContain(
+      'HML_COLLECTION_TOKEN: ${{ secrets.HML_COLLECTION_TOKEN }}',
+    );
+    expect(step('Verify fresh Daily-6 identity')).toContain(
+      'HML_DATABASE_URL: ${{ secrets.HML_DATABASE_URL }}',
+    );
+    expect(step('Claim one Supabase scheduler dispatch')).toContain(
+      'HML_DATABASE_URL: ${{ secrets.HML_DATABASE_URL }}',
+    );
+    expect(step('Build the bounded discovery worker')).not.toContain('secrets.');
+    expect(step('Validate bounded discovery worker configuration before enqueue')).toContain(
+      'TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}',
+    );
+    expect(step('Enqueue one bounded Daily-6 discovery job')).toContain(
+      'HML_COLLECTION_TOKEN: ${{ secrets.HML_COLLECTION_TOKEN }}',
+    );
+    expect(step('Run one bounded discovery and enrichment worker')).toContain(
+      'DATABASE_URL: ${{ secrets.HML_DATABASE_URL }}',
+    );
+    expect(step('Require terminal collection before selection')).toContain(
+      'HML_DATABASE_URL: ${{ secrets.HML_DATABASE_URL }}',
+    );
+    expect(step('Run one authenticated native Daily-6 slot')).toContain(
+      'HML_DAILY6_TOKEN: ${{ secrets.HML_DAILY6_TOKEN }}',
+    );
+    expect(step('Finalize Supabase scheduler dispatch')).toContain(
+      'HML_DATABASE_URL: ${{ secrets.HML_DATABASE_URL }}',
+    );
+  });
+
   it('checks database capabilities before enqueue and preserves sanitized permission failures', () => {
     const start = workflow.indexOf('- name: Validate bounded worker database identity before enqueue');
     const enqueue = workflow.indexOf('- name: Enqueue one bounded Daily-6 discovery job');

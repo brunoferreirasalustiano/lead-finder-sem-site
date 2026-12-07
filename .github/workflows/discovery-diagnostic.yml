@@ -49,9 +49,6 @@ jobs:
     timeout-minutes: 30
     env:
       HML_API_URL: ${{ vars.HML_API_URL }}
-      HML_COLLECTION_TOKEN: ${{ secrets.HML_COLLECTION_TOKEN }}
-      DATABASE_URL: ${{ secrets.HML_DATABASE_URL }}
-      TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}
       DEPLOYMENT_ENVIRONMENT: homologation
       DEPLOYMENT_PROFILE: supabase-render
       DATABASE_SSL_MODE: require
@@ -75,6 +72,8 @@ jobs:
     steps:
       - name: Validate trusted dispatch ref and HML targets before any credentialed call
         shell: bash
+        env:
+          DATABASE_URL: ${{ secrets.HML_DATABASE_URL }}
         run: |
           set -Eeuo pipefail
           test "$GITHUB_REF" = 'refs/heads/main'
@@ -136,9 +135,6 @@ jobs:
           set -Eeuo pipefail
           test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
           test -n "$HML_API_URL"
-          test -n "$HML_COLLECTION_TOKEN"
-          test -n "$DATABASE_URL"
-          test -n "$TAVILY_API_KEY"
           test "$REAL_SEND_ENABLED" = false
           test "$REAL_PROVIDERS_ENABLED" = false
           test -z "${GMAIL_ACCESS_TOKEN:-}"
@@ -151,8 +147,10 @@ jobs:
         shell: bash
         env:
           EXPECTED_SHA: ${{ inputs.expected_sha }}
+          HML_COLLECTION_TOKEN: ${{ secrets.HML_COLLECTION_TOKEN }}
         run: |
           set -Eeuo pipefail
+          test -n "$HML_COLLECTION_TOKEN"
           for readiness_attempt in 1 2 3; do
             curl --fail --silent --show-error --max-time 10 \
               "$HML_API_URL/health/live" >/dev/null || true
@@ -191,6 +189,9 @@ jobs:
 
       - name: Validate bounded worker configuration before enqueue
         shell: bash
+        env:
+          DATABASE_URL: ${{ secrets.HML_DATABASE_URL }}
+          TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}
         run: |
           set -Eeuo pipefail
           config_log="$(mktemp)"
@@ -208,6 +209,8 @@ jobs:
 
       - name: Validate bounded worker database identity before enqueue
         shell: bash
+        env:
+          DATABASE_URL: ${{ secrets.HML_DATABASE_URL }}
         run: |
           set -Eeuo pipefail
           if ! database_user="$(PGOPTIONS='-c default_transaction_read_only=on' psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -Atqc 'select current_user' 2>/dev/null)"; then
@@ -229,6 +232,8 @@ jobs:
 
       - name: Capture commercial side-effect baseline
         shell: bash
+        env:
+          DATABASE_URL: ${{ secrets.HML_DATABASE_URL }}
         run: |
           set -Eeuo pipefail
           baseline="$(PGOPTIONS='-c default_transaction_read_only=on' psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -AtF '|' -c \
@@ -240,6 +245,8 @@ jobs:
         env:
           CATEGORY: ${{ inputs.category }}
           LIMIT: ${{ inputs.max_candidates }}
+          HML_COLLECTION_TOKEN: ${{ secrets.HML_COLLECTION_TOKEN }}
+          DATABASE_URL: ${{ secrets.HML_DATABASE_URL }}
         run: |
           set -Eeuo pipefail
           response_file="$(mktemp)"
@@ -271,6 +278,9 @@ jobs:
 
       - name: Run bounded diagnostic worker
         shell: bash
+        env:
+          DATABASE_URL: ${{ secrets.HML_DATABASE_URL }}
+          TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}
         run: |
           set -Eeuo pipefail
           worker_log="$(mktemp)"
@@ -309,6 +319,8 @@ jobs:
       - name: Verify zero commercial effects on every exit path
         if: ${{ always() }}
         shell: bash
+        env:
+          DATABASE_URL: ${{ secrets.HML_DATABASE_URL }}
         run: |
           set -Eeuo pipefail
           test -n "${COMMERCIAL_BASELINE:-}"
@@ -320,6 +332,8 @@ jobs:
       - name: Verify terminal diagnostic state
         if: ${{ success() }}
         shell: bash
+        env:
+          DATABASE_URL: ${{ secrets.HML_DATABASE_URL }}
         run: |
           set -Eeuo pipefail
           row="$(printf '%s\n' "select request_mode,status,coalesce(error,'NONE') from public.collection_jobs where request_identity = :'request_identity';" | \

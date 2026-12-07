@@ -4,12 +4,58 @@ import { describe, expect, it } from 'vitest';
 
 const workflow = (await readFile(new URL('../../../.github/workflows/discovery-diagnostic.yml', import.meta.url), 'utf8')).replace(/\r\n/gu, '\n');
 
+const step = (name: string): string => {
+  const start = workflow.indexOf(`      - name: ${name}`);
+  if (start < 0) return '';
+  const next = workflow.indexOf('\n      - ', start + 1);
+  return workflow.slice(start, next < 0 ? workflow.length : next);
+};
+
 describe('discovery diagnostic workflow contract', () => {
   it('limits secret-bearing dispatches to main and the first workflow attempt', () => {
     expect(workflow).toContain("if: ${{ github.ref == 'refs/heads/main' && github.run_attempt == 1 && github.actor == 'brunoferreirasalustiano' }}");
     expect(workflow).toContain('test "$GITHUB_REF" = \'refs/heads/main\'');
     expect(workflow).toContain('test "${GITHUB_RUN_ATTEMPT:-1}" = \'1\'');
     expect(workflow).toContain('test "$GITHUB_ACTOR" = \'brunoferreirasalustiano\'');
+  });
+
+  it('scopes each credential to only the steps that consume it', () => {
+    const jobEnvStart = workflow.indexOf('    env:', workflow.indexOf('jobs:\n'));
+    const stepsStart = workflow.indexOf('\n\n    steps:', jobEnvStart);
+    const jobEnv = workflow.slice(jobEnvStart, stepsStart);
+    expect(jobEnvStart).toBeGreaterThanOrEqual(0);
+    expect(stepsStart).toBeGreaterThan(jobEnvStart);
+    expect(jobEnv).not.toContain('secrets.');
+
+    expect(step('Validate trusted dispatch ref and HML targets before any credentialed call')).toContain(
+      'DATABASE_URL: ${{ secrets.HML_DATABASE_URL }}',
+    );
+    expect(step('Verify exact SHA and non-commercial boundary')).not.toContain('secrets.');
+    expect(step('Checkout exact deployed SHA')).not.toContain('secrets.');
+    expect(step('Verify hosted readiness and diagnostic preflight')).toContain(
+      'HML_COLLECTION_TOKEN: ${{ secrets.HML_COLLECTION_TOKEN }}',
+    );
+    expect(step('Validate bounded worker configuration before enqueue')).toContain(
+      'TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}',
+    );
+    expect(step('Validate bounded worker database identity before enqueue')).toContain(
+      'DATABASE_URL: ${{ secrets.HML_DATABASE_URL }}',
+    );
+    expect(step('Capture commercial side-effect baseline')).toContain(
+      'DATABASE_URL: ${{ secrets.HML_DATABASE_URL }}',
+    );
+    expect(step('Enqueue isolated diagnostic collection')).toContain(
+      'HML_COLLECTION_TOKEN: ${{ secrets.HML_COLLECTION_TOKEN }}',
+    );
+    expect(step('Run bounded diagnostic worker')).toContain(
+      'TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}',
+    );
+    expect(step('Verify zero commercial effects on every exit path')).toContain(
+      'DATABASE_URL: ${{ secrets.HML_DATABASE_URL }}',
+    );
+    expect(step('Verify terminal diagnostic state')).toContain(
+      'DATABASE_URL: ${{ secrets.HML_DATABASE_URL }}',
+    );
   });
 
   it('validates the allowlisted HML API host and database project before credential use', () => {

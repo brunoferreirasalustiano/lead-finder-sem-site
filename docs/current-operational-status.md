@@ -11,7 +11,7 @@ Este bloco é a fonte atual. O snapshot de 2026-12-06 e os registros anteriores 
 | Render HML live | 163b6aae13d749387c6834da100b1d149b7c01b6 |
 | Pin do scheduler em `main` | `5dcd58f33d47768259e95e5c289e2e1a8a72697d` ainda antigo; PR #369 Draft propõe pins separados `163b6aa` (Render operacional) e `00edee1` (branch HML). O gate atual deve falhar fechado. |
 | PR #377 | Mergeada somente no branch HML em `00edee1bde1ba815ae32920ecf12732fe2a2b098`; CI pós-merge `47781083234` success; não implantada no Render. |
-| PR #369 | Draft, HEAD `d6857a4fdc951aa298a243f4f03c291cc57d75d0`; CI `47784858978` queued e deployment-smoke `47784859075` in progress na última leitura. Escopo por etapa para secrets, reconciliação read-only de estado parcial e aposentadoria do workflow legado; sem deploy/dispatch. |
+| PR #369 | Draft, HEAD `45cdb5602c5d2c67bc8261c23ed6ca00c042e535`; CI `47786241958` e deployment-smoke `47786241824` concluídos com sucesso. Escopo por etapa para secrets (incluindo bearer dos preflights), reconciliação read-only de estado parcial e aposentadoria do workflow legado; sem deploy/dispatch. |
 | PR #382 | Draft, HEAD `721f4e4a765f80e0a9464b14b12c9b4dedf4a061`; CI `47783887708` success; ajuste isolado no helper LQI, sem caller produtivo encontrado. |
 | Readiness | Probe anterior GET `/health/ready` expirou após 20 s (HTTP 0). Não repetido nesta revalidação; resultado atual e chegada da requisição à app NOT_PROVEN. |
 | Runs naturais e envios | Esta etapa não reabriu logs históricos nem Gmail/Supabase; não declarar envio real nem zero envios além do escopo desta auditoria. |

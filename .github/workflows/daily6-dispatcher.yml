@@ -46,6 +46,23 @@ jobs:
       GITHUB_SCHEDULE_ENABLED: ${{ vars.DAILY6_GITHUB_SCHEDULE_ENABLED }}
       SUPABASE_DISPATCH_ACTOR: ${{ vars.DAILY6_SUPABASE_DISPATCH_ACTOR }}
     steps:
+      - name: Validate Supabase scheduler dispatch envelope
+        id: dispatch
+        shell: bash
+        env:
+          INPUT_DISPATCH_NONCE: ${{ inputs.dispatch_nonce }}
+        run: |
+          set -Eeuo pipefail
+          test "${GITHUB_RUN_ATTEMPT:-1}" = '1'
+          test "$GITHUB_EVENT_NAME" = 'workflow_dispatch'
+          test "${SUPABASE_SCHEDULER_ENABLED:-false}" = 'true'
+          test "${GITHUB_SCHEDULE_ENABLED:-true}" != 'true'
+          test -n "$SUPABASE_DISPATCH_ACTOR"
+          test "$GITHUB_ACTOR" = "$SUPABASE_DISPATCH_ACTOR"
+          test "$GITHUB_REF" = 'refs/heads/main'
+          [[ "$INPUT_DISPATCH_NONCE" =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-5][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$ ]]
+          echo "dispatch_nonce=$INPUT_DISPATCH_NONCE" >> "$GITHUB_OUTPUT"
+
       - name: Checkout default branch control plane
         uses: actions/checkout@v4
 
@@ -588,10 +605,10 @@ jobs:
           echo 'DAILY6_API_RESULT=PASS'
 
       - name: Finalize Supabase scheduler dispatch
-        if: always() && github.event_name == 'workflow_dispatch'
+        if: always() && github.event_name == 'workflow_dispatch' && steps.dispatch.outcome == 'success'
         shell: bash
         env:
-          DISPATCH_NONCE: ${{ steps.slot.outputs.dispatch_nonce }}
+          DISPATCH_NONCE: ${{ steps.dispatch.outputs.dispatch_nonce }}
           WORKFLOW_JOB_STATUS: ${{ job.status }}
           HML_DATABASE_URL: ${{ secrets.HML_DATABASE_URL }}
         run: |

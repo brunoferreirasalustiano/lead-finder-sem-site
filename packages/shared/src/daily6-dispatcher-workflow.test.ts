@@ -227,6 +227,30 @@ describe('native Daily-6 scheduler authorization gate', () => {
     expect(workflow).toContain("terminal_status='WORKFLOW_FAILED'");
   });
 
+  it('retains the validated nonce to terminalize a dispatch that expires before slot outputs', () => {
+    const envelopeStart = workflow.indexOf(
+      '- name: Validate Supabase scheduler dispatch envelope',
+    );
+    const checkoutStart = workflow.indexOf('- name: Checkout default branch control plane');
+    const slotStart = workflow.indexOf('- name: Resolve current Campinas slot without catch-up');
+    const finalizeStart = workflow.indexOf('- name: Finalize Supabase scheduler dispatch');
+    const envelope = step('Validate Supabase scheduler dispatch envelope');
+    const finalizer = step('Finalize Supabase scheduler dispatch');
+
+    expect(envelopeStart).toBeGreaterThanOrEqual(0);
+    expect(checkoutStart).toBeGreaterThan(envelopeStart);
+    expect(slotStart).toBeGreaterThan(checkoutStart);
+    expect(envelope).toContain('test "$GITHUB_ACTOR" = "$SUPABASE_DISPATCH_ACTOR"');
+    expect(envelope).toContain('test "$GITHUB_REF" = \'refs/heads/main\'');
+    expect(envelope).toContain('echo "dispatch_nonce=$INPUT_DISPATCH_NONCE" >> "$GITHUB_OUTPUT"');
+    expect(finalizer).toContain(
+      "if: always() && github.event_name == 'workflow_dispatch' && steps.dispatch.outcome == 'success'",
+    );
+    expect(finalizer).toContain('DISPATCH_NONCE: ${{ steps.dispatch.outputs.dispatch_nonce }}');
+    expect(finalizer).not.toContain('steps.slot.outputs.dispatch_nonce');
+    expect(finalizeStart).toBeGreaterThan(slotStart);
+  });
+
   it('does not log authorization or provider credentials', () => {
     expect(gate).not.toContain('echo "$OPERATIONAL_AUTHORIZATION"');
     expect(gate).not.toContain('echo "$OPERATIONAL_AUTH_EXPIRES_AT"');

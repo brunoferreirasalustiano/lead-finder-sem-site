@@ -561,10 +561,19 @@ jobs:
             exit 1
           fi
           http_status="$(<"$status_file")"
-          error_summary="$(jq -c '{code: (.code // null), errorClass: (.errorClass // null)}' "$response_file" 2>/dev/null || printf '%s' '{"code":"INVALID_JSON","errorClass":"INVALID_RESPONSE"}')"
           if [ "$http_status" != '200' ]; then
+            case "$http_status" in
+              400) error_class=REQUEST_REJECTED ;;
+              401|403) error_class=AUTH_REJECTED ;;
+              404) error_class=ROUTE_NOT_FOUND ;;
+              409) error_class=CONFLICT ;;
+              422) error_class=UNPROCESSABLE ;;
+              429) error_class=RATE_LIMITED ;;
+              5[0-9][0-9]) error_class=SERVER_ERROR ;;
+              *) error_class=NON_200_RESPONSE ;;
+            esac
             echo "DAILY6_RUN_SLOT_HTTP_STATUS=$http_status" >&2
-            echo "DAILY6_RUN_SLOT_ERROR=$error_summary" >&2
+            echo "DAILY6_RUN_SLOT_ERROR_CLASS=$error_class" >&2
             exit 1
           fi
           response="$(<"$response_file")"

@@ -205,15 +205,26 @@ describe('native Daily-6 scheduler authorization gate', () => {
     );
   });
 
-  it('reports only sanitized run-slot HTTP failures without fail-with-body output', () => {
+  it('reports fixed-class run-slot HTTP failures without parsing response bodies', () => {
     const runSlotStart = workflow.indexOf('- name: Run one authenticated native Daily-6 slot');
     expect(runSlotStart).toBeGreaterThanOrEqual(0);
     const runSlot = workflow.slice(runSlotStart);
+    const errorCheck = runSlot.indexOf('if [ "$http_status" != \'200\' ]');
+    const errorClassify = runSlot.indexOf('case "$http_status" in', errorCheck);
+    const errorExit = runSlot.indexOf('exit 1', errorClassify);
+    const errorBranch = runSlot.slice(errorCheck, errorExit);
+
     expect(runSlot).toContain('--output "$response_file"');
     expect(runSlot).toContain("--write-out '%{http_code}'");
     expect(runSlot).toContain('DAILY6_RUN_SLOT_FAILURE_CLASS=NETWORK_OR_TIMEOUT');
-    expect(runSlot).toContain('DAILY6_RUN_SLOT_ERROR=$error_summary');
-    expect(runSlot).toContain('{code: (.code // null), errorClass: (.errorClass // null)}');
+    expect(runSlot).toContain('DAILY6_RUN_SLOT_ERROR_CLASS=$error_class');
+    expect(errorBranch).toContain('400) error_class=REQUEST_REJECTED');
+    expect(errorBranch).toContain('401|403) error_class=AUTH_REJECTED');
+    expect(errorBranch).toContain('5[0-9][0-9]) error_class=SERVER_ERROR');
+    expect(errorBranch).toContain('*) error_class=NON_200_RESPONSE');
+    expect(errorBranch).not.toContain('response_file');
+    expect(errorBranch).not.toContain('jq');
+    expect(runSlot).not.toContain('DAILY6_RUN_SLOT_ERROR=$error_summary');
     expect(runSlot).not.toContain('--fail-with-body');
   });
 

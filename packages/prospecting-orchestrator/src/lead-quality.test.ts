@@ -133,6 +133,13 @@ describe('lead quality score', () => {
     expect(result.eligible).toBe(false);
     expect(result.blockingReasons).toEqual(['AMBIGUOUS_RESULT']);
 
+    const unknownReason = evaluateLeadQualification({
+      evidence: completeEvidence,
+      blockingReasons: ['FUTURE_REASON'] as unknown as readonly LeadBlockingReason[],
+    });
+    expect(unknownReason.eligible).toBe(false);
+    expect(unknownReason.blockingReasons).toEqual(['AMBIGUOUS_RESULT']);
+
     const negativeEvidence = evaluateLeadQualification({
       evidence: { ...completeEvidence, apparentActivity: false },
       blockingReasons: { reason: 'OPT_OUT_FOUND' } as unknown as readonly LeadBlockingReason[],
@@ -145,6 +152,12 @@ describe('lead quality score', () => {
   });
 
   it('fails closed when the required independent safety-gate result is missing at runtime', () => {
+    const positiveEvidenceMissingGate = evaluateLeadQualification({
+      evidence: completeEvidence,
+    } as unknown as Parameters<typeof evaluateLeadQualification>[0]);
+    expect(positiveEvidenceMissingGate.eligible).toBe(false);
+    expect(positiveEvidenceMissingGate.blockingReasons).toEqual(['AMBIGUOUS_RESULT']);
+
     const result = evaluateLeadQualification({
       evidence: { ...completeEvidence, apparentActivity: false },
     } as unknown as Parameters<typeof evaluateLeadQualification>[0]);

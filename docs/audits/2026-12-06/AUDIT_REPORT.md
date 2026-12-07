@@ -83,3 +83,25 @@ Esta auditoria não iniciou deploy/restart, migration hosted, alteração de con
 5. Obter leitura atual dos registries, funções, ACL/RLS e scheduler Supabase antes de qualquer DDL.
 6. Reconciliar uma unidade pequena de promoção; não mesclar 130/371 commits.
 7. Manter autorização comercial sem renovação até autorização separada.
+
+## Continuação — revisão de exceções de envio e fechamento documental
+
+Uma revisão adicional encontrou risco estrutural P1 no `runDaily6Slot`: a mesma captura tratava `INELIGIBLE`, `NOT_FOUND` e `INVALID_STATE` como rejeições seguras tanto em preparação quanto após chamar `sendPreparedManualEmail`. O sender pode chamar provider e depois lançar erro ao persistir o resultado terminal; nesse caso, o efeito externo é desconhecido. A correção local marca a fronteira de chamada e converte qualquer exceção lançada depois dela em `AMBIGUOUS_SEND`, terminaliza o batch como `BLOCKED` e propaga a falha, sem continuar ao segundo destinatário. Um teste regressivo sintético reproduz o erro `NOT_FOUND` pós-invocação e verifica uma única preparação/chamada sender. Isso é prova do fail-closed do código local, não prova de ocorrência histórica nem de provider chamado.
+
+O contrato TypeScript do relatório também foi alinhado para aceitar `FAILED`, status que `finalize_daily6_batch` já pode retornar ao ler estado terminal persistido. Ambos os patches estão em worktrees locais sem commit/PR/CI/deploy/hosted validation.
+
+Validação local atual dos worktrees:
+
+- HML/orquestrador: teste focal 18/18; suíte completa 5139 PASS / 8 skipped; typecheck, lint, build e diff-check PASS. Uma tentativa concorrente anterior teve dois timeouts nos subprocessos do teste de startup; o alvo isolado passou e a suíte inteira repetida sem concorrência passou. Contenção local é hipótese provável, não comprovada.
+- LQI: testes focados 48/48; suíte completa 4771 PASS / 7 skipped; typecheck, lint, build e diff-check PASS. `blockingReasons` agora é obrigatório no contrato TS e negativas booleanas viram bloqueios determinísticos, mas ainda não existe caller de produção comprovado nem PR/CI.
+- A revisão independente documental concluiu crosswalk dos Problemas 01–25 em `PROBLEM_CROSSWALK.md`; os requisitos sem evidência estão rotulados `NOT_ASSESSED`, `NOT_RUN` ou `NOT_PROVEN`, sem convertê-los em defeitos confirmados.
+
+Sem mudanças hospedadas: nenhum deploy/restart, migration, variável/secrets, provider, Gmail, WhatsApp, workflow operacional ou mutação Supabase. GO/NO-GO permanece inalterado: HML e pronto para envio real continuam `NO-GO`.
+
+## Aditamento de revalidação — 2026-12-06
+
+Este aditamento prevalece sobre amostras/contagens de validação anteriores neste documento. O `main` remoto continua em `ceca4649ce091c3bf0272b78faa296a8babd3102`; HML em `bec6b8a25f811338c62fe86562dfb1d3f5e551d6`; Render LIVE em `163b6aae13d749387c6834da100b1d149b7c01b6`; pin do dispatcher em `5dcd58f33d47768259e95e5c289e2e1a8a72697d`. O serviço segue Free e `autoDeploy=no`. Um GET único de `/health/ready` respondeu 200 (57 bytes), sem SHA; readiness sustentada e identidade do runtime continuam NOT_PROVEN. Não foi feita leitura nova de Supabase.
+
+O patch local do orquestrador agora cobre exceções `NOT_FOUND` e `INVALID_STATE` depois da invocação do sender, confere o nome `finalize_daily6_batch`, persiste o fence `AMBIGUOUS_SEND`, bloqueia o batch e interrompe antes de preparar/enviar um segundo candidato. Validação final: 19/19 testes focados, 5.140 PASS / 8 skipped na suíte, build, typecheck, lint e diff-check PASS. O número de chamadas do provider em uma falha real após invocação permanece desconhecido; o teste é sintético e não chamou provider.
+
+O patch LQI tem 48/48 testes focados, suíte completa 4.771 PASS / 7 skipped, build/typecheck/lint PASS e aprovação independente; não foi encontrado caller de produção, portanto não altera nem comprova o comportamento do Daily-6. Ambos os patches funcionais seguem locais, sem PR/CI/deploy. Nenhum side effect comercial foi executado.

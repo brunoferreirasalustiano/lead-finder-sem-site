@@ -26,7 +26,7 @@ describe('Daily-6 unclaimed-dispatch reaper migration', () => {
     expect(migration).toContain(
       'CREATE OR REPLACE FUNCTION public.reap_daily6_unclaimed_dispatches()',
     );
-    expect(migration).toContain('SET search_path = pg_catalog');
+    expect(migration).toContain('SET search_path = pg_catalog, public');
     expect(migration).toContain(
       'REVOKE ALL ON FUNCTION public.reap_daily6_unclaimed_dispatches() FROM PUBLIC',
     );

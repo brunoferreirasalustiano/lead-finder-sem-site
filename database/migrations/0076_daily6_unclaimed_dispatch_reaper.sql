@@ -90,7 +90,7 @@ CREATE OR REPLACE FUNCTION public.reap_daily6_unclaimed_dispatches()
 RETURNS integer
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = pg_catalog
+SET search_path = pg_catalog, public
 AS $$
 DECLARE
   reaped_count integer;

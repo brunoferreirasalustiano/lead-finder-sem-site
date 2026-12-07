@@ -235,8 +235,8 @@ try {
   const secondaryPid = secondaryPidRows[0]?.pid;
   assert.ok(secondaryPid);
 
-  const reaperLockDispatch = await insertDispatch(7, '16', 'DISPATCH_ACCEPTED');
   const reaperLockBaseline = await expiredUnclaimedCount();
+  const reaperLockDispatch = await insertDispatch(7, '16', 'DISPATCH_ACCEPTED');
   const reaperLockRace = await primary.begin(async (transaction) => {
     await transaction.unsafe(
       'SELECT dispatch_nonce FROM public.daily6_scheduler_dispatches ' +

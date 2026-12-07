@@ -1426,6 +1426,16 @@ describe('HML read-only database audit contract', () => {
     ).toBe(true);
     expect(
       matchesExpectedHmlProject(
+        'postgresql://lead_finder_discovery_runtime:placeholder@db.ondvzdvlwntrnieodifi.supabase.co:5432/postgres?sslmode=require',
+      ),
+    ).toBe(true);
+    expect(
+      matchesExpectedHmlProject(
+        'postgresql://lead_finder_discovery_runtime:placeholder@db.ondvzdvlwntrnieodifi.supabase.co:5432/postgres?sslmode=verify-full',
+      ),
+    ).toBe(true);
+    expect(
+      matchesExpectedHmlProject(
         'postgresql://lead_finder_discovery_runtime:placeholder@db.ondvzdvlwntrnieodifi.supabase.co.attacker.invalid:5432/postgres',
       ),
     ).toBe(false);
@@ -1452,6 +1462,11 @@ describe('HML read-only database audit contract', () => {
     expect(
       matchesExpectedHmlProject(
         'postgresql://lead_finder_discovery_runtime:placeholder@db.ondvzdvlwntrnieodifi.supabase.co:5432/postgres?user=postgres',
+      ),
+    ).toBe(false);
+    expect(
+      matchesExpectedHmlProject(
+        'postgresql://lead_finder_discovery_runtime:placeholder@db.ondvzdvlwntrnieodifi.supabase.co:5432/postgres?sslmode=require&sslmode=verify-full',
       ),
     ).toBe(false);
     expect(
@@ -1486,7 +1501,19 @@ describe('HML read-only database audit contract', () => {
       ],
       [
         'postgresql://lead_finder_discovery_runtime:placeholder@db.ondvzdvlwntrnieodifi.supabase.co:5432/postgres?sslmode=disable',
-        'URL_OPTIONS_PRESENT',
+        'UNSAFE_SSLMODE',
+      ],
+      [
+        'postgresql://lead_finder_discovery_runtime:placeholder@db.ondvzdvlwntrnieodifi.supabase.co:5432/postgres?sslmode=require&sslmode=verify-full',
+        'DUPLICATE_SSLMODE',
+      ],
+      [
+        'postgresql://lead_finder_discovery_runtime:placeholder@db.ondvzdvlwntrnieodifi.supabase.co:5432/postgres?user=other',
+        'UNSUPPORTED_URL_QUERY_OPTIONS',
+      ],
+      [
+        'postgresql://lead_finder_discovery_runtime:placeholder@db.ondvzdvlwntrnieodifi.supabase.co:5432/postgres#other-target',
+        'URL_FRAGMENT_PRESENT',
       ],
       [
         'postgresql://lead_finder_discovery_runtime.ondvzdvlwntrnieodifi:placeholder@aws-0-us-east-1.pooler.supabase.com:5433/postgres',

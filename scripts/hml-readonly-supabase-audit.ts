@@ -135,7 +135,10 @@ type RuntimeRoleMembership = Readonly<{
 export type HmlTargetFailureReason =
   | 'INVALID_URL'
   | 'UNSUPPORTED_PROTOCOL'
-  | 'URL_OPTIONS_PRESENT'
+  | 'URL_FRAGMENT_PRESENT'
+  | 'UNSUPPORTED_URL_QUERY_OPTIONS'
+  | 'DUPLICATE_SSLMODE'
+  | 'UNSAFE_SSLMODE'
   | 'UNEXPECTED_PORT'
   | 'UNEXPECTED_DATABASE'
   | 'PROJECT_REFERENCE_MISMATCH'
@@ -161,10 +164,20 @@ export function classifyExpectedHmlProject(
     if (!['postgres:', 'postgresql:'].includes(url.protocol)) {
       return { status: 'FAIL', reason: 'UNSUPPORTED_PROTOCOL' };
     }
-    // Do not allow postgres-js connection options in the URL to override the
-    // host, user, or database that this guard validates below.
-    if (url.search || url.hash) {
-      return { status: 'FAIL', reason: 'URL_OPTIONS_PRESENT' };
+    // Allow only the conventional SSL mode hint in the URL. `collectAudit`
+    // passes `ssl: 'verify-full'` directly to postgres-js, and explicit client
+    // options take precedence over URL query options. Reject every other
+    // parameter (including duplicates) so the URL cannot redirect the host,
+    // principal, database, or session behavior that this guard validates.
+    const queryEntries = [...url.searchParams.entries()];
+    const sslModes = url.searchParams.getAll('sslmode');
+    if (url.hash) return { status: 'FAIL', reason: 'URL_FRAGMENT_PRESENT' };
+    if (queryEntries.some(([key]) => key !== 'sslmode')) {
+      return { status: 'FAIL', reason: 'UNSUPPORTED_URL_QUERY_OPTIONS' };
+    }
+    if (sslModes.length > 1) return { status: 'FAIL', reason: 'DUPLICATE_SSLMODE' };
+    if (sslModes.length === 1 && !['require', 'verify-full'].includes(sslModes[0] ?? '')) {
+      return { status: 'FAIL', reason: 'UNSAFE_SSLMODE' };
     }
 
     const host = url.hostname.toLowerCase();

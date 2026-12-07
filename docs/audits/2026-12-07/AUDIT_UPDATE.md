@@ -66,7 +66,7 @@ Correção local, ainda não publicada:
 
 - Após bloquear e validar a identidade do batch, o wrapper aceita somente `PENDING`/`RUNNING`; `COMPLETED`/`FAILED`/`BLOCKED` retorna `DAILY6_BATCH_ALREADY_TERMINAL`, e status inesperado falha fechado.
 - O teste estático verifica a ordem do guard antes de qualquer lookup de `pilot_runs`.
-- O teste de integração rollback-only prepara e reproduz uma lead, marca o batch `COMPLETED`, exige rejeição do replay e confere que run/review permanecem únicos e sem ledger/tentativa de envio.
+- O teste de integração rollback-only prepara e reproduz uma lead, marca o batch `COMPLETED` e exige rejeição do replay; também cria batches `FAILED`/`BLOCKED` e verifica rejeição antes de qualquer novo `pilot_run`. Os fixtures só serão provados quando o teste executar em PostgreSQL.
 - O guard do harness local normaliza os colchetes IPv6 retornados por `URL.hostname`, permitindo `::1` sem ampliar a allowlist além de loopback.
 - Revalidação local após a correção: build, typecheck, lint, 15/15 testes focados, suíte completa (134 arquivos; 5.154 PASS; 8 skipped), Prettier nos dois arquivos TypeScript e teste direto do guard IPv6 passaram.
 - PostgreSQL integration permanece **NOT RUN** (sem `DATABASE_URL` local e sem Docker). A regressão SQL real, aplicação dupla, privilégios efetivos e concorrência não estão provados.

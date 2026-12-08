@@ -1,14 +1,14 @@
 # Lead Finder Brasil — Current Autonomous State
 
-## Current checkpoint — R03 CI PASS; lineage reconciled — 2026-12-08T01:14Z
+## Current checkpoint — R03 CI PASS; PR gates reviewed — 2026-12-08T01:20Z
 
 Independent review confirmed that `reserve_daily6_scheduler_dispatch()` had no database-side clock-window check. Migration `0080_daily6_reservation_time_bound.sql` now reuses the PostgreSQL window predicate introduced by 0079, preserving idempotency for an existing identity, the advisory/global-fence behavior, service-role-only reservation EXECUTE, and the trusted function-owner boundary for the helper. It checks the DB clock after serialization and again after the normal or global-fence-rejection write, so a reservation that outlives the window is rejected transactionally. No production clock override is introduced.
 
 The disposable PostgreSQL integration script applies 0080 twice; checks future and expired reservations create no row/fence; and checks an existing future identity remains idempotent. Its timestamps are now derived in PostgreSQL with `AT TIME ZONE 'America/Sao_Paulo'`, avoiding historical DST assumptions. A temporary helper override now covers successful reservation, same-identity replay, global-fence rejection, and rollback when the window closes after a write. The override and test sequence are restored/removed in `finally` before subsequent integration scripts can use the database. The Edge regression confirms a reservation-window denial fails closed before the GitHub dispatch call.
 
-Local evidence: targeted migration/Edge tests 26/26 PASS; full Vitest 137 files PASS / 1 skipped, 5,177 passed / 8 skipped; coverage PASS (93.11% statements, 90.40% branches, 94.07% functions, 96.54% lines); typecheck, build, lint and `npm audit --audit-level=high` PASS (0 vulnerabilities). CI run `47956948013` first failed because the integration script had a duplicate declaration; that was fixed in commit `8a7be7dbc4ef25abd1ca2d6c4f1d779d73c4c78d`. Exact rerun `47957621106` exposed a historical-DST test-fixture defect on both PostgreSQL versions; the follow-up at `d1a2a8b8e2d5d098e8b78cc960559ccf377ad8b4` replaced fixed UTC offsets with PostgreSQL timezone conversion and added positive reservation, replay, busy-fence, and rollback assertions. Exact CI run `47959070432` passed: PostgreSQL 16 integration, PostgreSQL 17 migration preflight, build/type/lint/full tests, restore-compose, and PII contracts; multiarch was skipped by the workflow's manual-dispatch condition. Independent static review accepted the delta with no new P0/P1/P2 findings; final release approval remains false pending review of the complete HML diff and PR-scope decision. No PR opened, no hosted migration/deploy/config change, scheduler action, provider call, Gmail call or commercial send.
+Local evidence: targeted migration/Edge tests 26/26 PASS; full Vitest 137 files PASS / 1 skipped, 5,177 passed / 8 skipped; coverage PASS (93.11% statements, 90.40% branches, 94.07% functions, 96.54% lines); typecheck, build, lint and `npm audit --audit-level=high` PASS (0 vulnerabilities). CI run `47956948013` first failed because the integration script had a duplicate declaration; that was fixed in commit `8a7be7dbc4ef25abd1ca2d6c4f1d779d73c4c78d`. Exact rerun `47957621106` exposed a historical-DST test-fixture defect on both PostgreSQL versions; the follow-up at `d1a2a8b8e2d5d098e8b78cc960559ccf377ad8b4` replaced fixed UTC offsets with PostgreSQL timezone conversion and added positive reservation, replay, busy-fence, and rollback assertions. Exact CI run `47959070432` passed: PostgreSQL 16 integration, PostgreSQL 17 migration preflight, build/type/lint/full tests, restore-compose, and PII contracts; multiarch was skipped by the workflow's manual-dispatch condition. Independent full-diff review recommends one integrated PR to HML, with no new P0/P1/P2 findings; it was a static review of the complete diff, not a line-by-line audit. The PR-triggered deployment smoke was reviewed: it runs only disposable local Docker/PostgreSQL fixtures with synthetic config, no secrets or hosted endpoints; its status-write step is push-only. This workflow consumes CI runner minutes. No PR opened, no hosted migration/deploy/config change, scheduler action, provider call, Gmail call or commercial send.
 
-Lineage snapshot at `e611e8f9f8a0cea1c7b0c2851016d1c391c37755`: `origin/hml/render-supabase-plan-b` at `00edee1bde1ba815ae32920ecf12732fe2a2b098` is its exact ancestor, 22 commits behind. The HML diff is 22 files and contains the dependent migration series 0076–0080 plus scheduler/Edge and integration changes. `main` is a separate history: merge-base `414684237f38b7e6d0131b37a50558db2cdcb6b7`, with 131 main-only and 394 feature-only commits at that snapshot; `main` lacks migrations 0076–0080, so it is not a safe PR base for this package. The independent reviewer has been asked to inspect the complete HML diff and migration ordering before deciding whether to split the work. No PR is open.
+Lineage snapshot at `933069847e7a905bdebc2d4c8be3ffbbb217a7fb`: `origin/hml/render-supabase-plan-b` at `00edee1bde1ba815ae32920ecf12732fe2a2b098` is its exact ancestor, 23 commits behind. The HML diff is 22 files and contains the dependent migration series 0076–0080 plus scheduler/Edge and integration changes. `main` is a separate history: merge-base `414684237f38b7e6d0131b37a50558db2cdcb6b7`, with 131 main-only and 395 feature-only commits at that snapshot; `main` lacks migrations 0076–0080, so it is not a safe PR base for this package. The reviewer recommends one integrated HML PR rather than splitting the migrations and scheduler changes. No PR is open.
 
 ```text
 R03_RESERVATION_WINDOW_MIGRATION=0080_FEATURE_BRANCH
@@ -23,9 +23,12 @@ R03_RESERVATION_WINDOW_LINT=PASS
 R03_RESERVATION_WINDOW_AUDIT=PASS (0 HIGH OR CRITICAL VULNERABILITIES)
 R03_RESERVATION_WINDOW_POSTGRES_CI=47959070432 SUCCESS (PG16_INTEGRATION; PG17_PREFLIGHT; MULTIARCH_SKIPPED_BY_MANUAL_DISPATCH)
 R03_RESERVATION_WINDOW_FOLLOWUP=d1a2a8b8e2d5d098e8b78cc960559ccf377ad8b4; STATIC_REVIEW_ACCEPTED; EXACT_CI_PASS
-R03_HML_LINEAGE_SNAPSHOT=e611e8f9f8a0cea1c7b0c2851016d1c391c37755; BASE=00edee1bde1ba815ae32920ecf12732fe2a2b098; BRANCH_AHEAD=22
-R03_MAIN_LINEAGE_SNAPSHOT=e611e8f9f8a0cea1c7b0c2851016d1c391c37755; MAIN_ONLY=131; FEATURE_ONLY=394; MAIN_MISSING_MIGRATIONS=0076-0080
-R03_FULL_DIFF_REVIEW=PENDING; PR=NOT OPENED
+R03_HML_LINEAGE_SNAPSHOT=933069847e7a905bdebc2d4c8be3ffbbb217a7fb; BASE=00edee1bde1ba815ae32920ecf12732fe2a2b098; BRANCH_AHEAD=23
+R03_MAIN_LINEAGE_SNAPSHOT=933069847e7a905bdebc2d4c8be3ffbbb217a7fb; MAIN_ONLY=131; FEATURE_ONLY=395; MAIN_MISSING_MIGRATIONS=0076-0080
+R03_FULL_DIFF_REVIEW=COMPLETE_STATIC; SINGLE_HML_PR_RECOMMENDED; NO_NEW_P0_P1_P2
+R03_PR_TRIGGER_SIDE_EFFECT_REVIEW=PASS_LOCAL_DISPOSABLE; NO_HOSTED_CALLS; CI_MINUTES_ONLY
+R03_OPEN_FUNCTIONAL_PRS=369,382; CAPACITY=2; CURRENTLY_FULL
+R03_PR_CREATION=BLOCKED_PENDING_OWNER_CAPACITY_DECISION; PR=NOT OPENED
 R03_RESERVATION_WINDOW_RELEASE_READY=false
 R03_RESERVATION_WINDOW_HOSTED_MIGRATION=NOT APPLIED
 R03_RESERVATION_WINDOW_RENDER_DEPLOY=NOT RUN
@@ -35,9 +38,9 @@ GMAIL_CALLS=0
 REAL_EMAILS_SENT=0
 ```
 
-Next gate: finish independent review of the complete 21-commit HML diff and migration order; decide if the package should be one PR or split. Do not open a PR against main, apply 0080 to HML, or deploy before that review and the HML-specific gates.
+Next gate: owner decision on opening a third functional PR while #369 and #382 are already open, or making room under the two-PR limit. If authorized and capacity is available, open one Draft PR to `hml/render-supabase-plan-b`; wait for PR-triggered CI/smoke to pass before any merge or hosted action. Do not target `main`, apply 0080 to HML, or deploy from this feature branch.
 
-Last reconciled: 2026-12-08T01:15Z.
+Last reconciled: 2026-12-08T01:20Z.
 
 ## Current checkpoint — R03 claim-window exact CI PASS — 2026-12-08T00:21Z
 

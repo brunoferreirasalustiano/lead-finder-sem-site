@@ -1531,14 +1531,14 @@ try {
   assert.equal(await rowCountForIdentity(postInsertRollbackIdentity), 0);
   assert.equal(await activeFenceCount(), 0, 'late post-insert rejection must roll back its row');
 
-  const activeReservation = await insertDispatch(55, '16', 'CLAIMED', futureTestDay);
+  const activeFenceFixture = await insertDispatch(55, '16', 'CLAIMED', futureTestDay);
   const busyRollbackIdentity = requestIdentity(54, '13', futureTestDay);
   await assert.rejects(
     reserveAsServiceRole(54, '13', futureTestDay),
     /DAILY6_SCHEDULER_RESERVATION_OUTSIDE_WINDOW/u,
   );
   assert.equal(await rowCountForIdentity(busyRollbackIdentity), 0);
-  assert.equal(await rowCountForIdentity(activeReservation.identity), 1);
+  assert.equal(await rowCountForIdentity(activeFenceFixture.identity), 1);
   assert.equal(await activeFenceCount(), 1, 'late busy-fence rejection must preserve only the original fence');
   await primary`TRUNCATE TABLE public.daily6_scheduler_dispatches`;
 

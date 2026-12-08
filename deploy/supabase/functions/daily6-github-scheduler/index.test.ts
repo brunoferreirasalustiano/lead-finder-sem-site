@@ -318,6 +318,35 @@ describe('Daily-6 Supabase scheduler handler', () => {
     ).toBe(false);
   });
 
+  it('fails closed on a database reservation-window rejection before GitHub dispatch', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/rpc/reap_daily6_unclaimed_dispatches')) return Response.json(0);
+      if (url.includes('/rpc/reserve_daily6_scheduler_dispatch')) {
+        return Response.json(
+          { code: 'P0001', message: 'DAILY6_SCHEDULER_RESERVATION_OUTSIDE_WINDOW' },
+          { status: 400 },
+        );
+      }
+      throw new Error(`UNEXPECTED_FETCH:${url}`);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const response = await handleSchedulerRequest(request('POST'), now);
+
+    expect(response.status).toBe(503);
+    await expect(response.json()).resolves.toEqual({
+      status: 'FAIL_CLOSED',
+      errorClass: 'LEDGER_CLAIM_FAILED',
+    });
+    expect(fetchMock.mock.calls.some(([input]) => String(input).endsWith('/dispatches'))).toBe(
+      false,
+    );
+    expect(fetchMock.mock.calls.some(([input]) => String(input).includes('/health/live'))).toBe(
+      false,
+    );
+  });
+
   it('fails closed on reservation ACL denial without a legacy insert or GitHub dispatch', async () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);

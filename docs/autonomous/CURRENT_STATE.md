@@ -1,6 +1,37 @@
 # Lead Finder Brasil — Current Autonomous State
 
-Last reconciled: 2026-12-08T00:21Z.
+## Current checkpoint — R03 reservation-window hardening prepared — 2026-12-08T00:46Z
+
+Independent review confirmed that `reserve_daily6_scheduler_dispatch()` had no database-side clock-window check. Migration `0080_daily6_reservation_time_bound.sql` now reuses the PostgreSQL window predicate introduced by 0079, preserving idempotency for an existing identity, the advisory/global-fence behavior, service-role-only reservation EXECUTE, and the trusted function-owner boundary for the helper. It checks the DB clock after serialization and again after the normal or global-fence-rejection write, so a reservation that outlives the window is rejected transactionally. No production clock override is introduced.
+
+The disposable PostgreSQL integration script now applies 0080 twice; checks future and expired reservations create no row/fence; checks an existing future identity remains idempotent; and uses a temporary, deterministic helper override to prove both post-INSERT and busy-fence rollback. The override and test sequence are restored/removed in `finally` before subsequent integration scripts can use the database. The Edge regression confirms a reservation-window denial fails closed before the GitHub dispatch call.
+
+Local evidence for the current worktree: targeted migration/Edge tests 26/26 PASS; full Vitest 137 files PASS / 1 skipped, 5,177 passed / 8 skipped; coverage PASS (93.11% statements, 90.40% branches, 94.07% functions, 96.54% lines); typecheck, build, lint and `npm audit --audit-level=high` PASS (0 vulnerabilities). Full Vitest/coverage were run before adding the final deterministic PostgreSQL integration fixture; that fixture is covered by the subsequent typecheck/lint but still requires PostgreSQL CI execution. Local PostgreSQL and Docker are unavailable, so migration syntax, apply-twice, ACL, and rollback integration remain NOT RUN locally. `git diff --check` passes. This work is still uncommitted and not pushed; no PR opened, no hosted migration/deploy/config change, scheduler action, provider call, Gmail call or commercial send.
+
+```text
+R03_RESERVATION_WINDOW_MIGRATION=0080_LOCAL_UNCOMMITTED
+R03_RESERVATION_WINDOW_TARGET=reserve_daily6_scheduler_dispatch
+R03_RESERVATION_WINDOW_POLICY=SHARED_0079_DB_CLOCK_WINDOW; IDEMPOTENCY_BEFORE_GATE; RECHECK_AFTER_WRITES
+R03_RESERVATION_WINDOW_TESTS=FUTURE/EXPIRED_NO_ROW; EXISTING_IDENTITY_PRESERVED; POST_INSERT_AND_BUSY_FENCE_ROLLBACK; ACL; APPLY_TWICE
+R03_RESERVATION_WINDOW_LOCAL_UNIT=26/26 PASS; FULL=5177 PASS/8 SKIPPED
+R03_RESERVATION_WINDOW_COVERAGE=93.11% STATEMENTS; 90.40% BRANCHES; 94.07% FUNCTIONS; 96.54% LINES
+R03_RESERVATION_WINDOW_BUILD=PASS
+R03_RESERVATION_WINDOW_TYPECHECK=PASS
+R03_RESERVATION_WINDOW_LINT=PASS
+R03_RESERVATION_WINDOW_AUDIT=PASS (0 HIGH OR CRITICAL VULNERABILITIES)
+R03_RESERVATION_WINDOW_POSTGRES_CI=NOT RUN
+R03_RESERVATION_WINDOW_RELEASE_READY=false
+R03_RESERVATION_WINDOW_HOSTED_MIGRATION=NOT APPLIED
+R03_RESERVATION_WINDOW_RENDER_DEPLOY=NOT RUN
+HOSTED_MUTATIONS=NONE
+PROVIDER_CALLS=0
+GMAIL_CALLS=0
+REAL_EMAILS_SENT=0
+```
+
+Next gate: review the exact patch, run the full PostgreSQL 16/17 integration and migration preflight on the exact branch SHA, obtain independent review, and only then reconcile branch/PR lineage. Do not apply 0080 to HML or deploy before those gates.
+
+Last reconciled: 2026-12-08T00:46Z.
 
 ## Current checkpoint — R03 claim-window exact CI PASS — 2026-12-08T00:21Z
 

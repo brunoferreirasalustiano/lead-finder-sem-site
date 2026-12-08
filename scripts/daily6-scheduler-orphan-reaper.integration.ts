@@ -42,12 +42,18 @@ const claimWindowMigration = await readFile(
   new URL('../database/migrations/0079_daily6_claim_lower_time_bound.sql', import.meta.url),
   'utf8',
 );
+const reservationWindowMigration = await readFile(
+  new URL('../database/migrations/0080_daily6_reservation_time_bound.sql', import.meta.url),
+  'utf8',
+);
 const globalFenceMigrationForRunner = prepareMigrationSqlForRunner(globalFenceMigration);
 const primary = postgres(databaseUrl, { max: 1 });
 const secondary = postgres(databaseUrl, { max: 1 });
 const dayOffset = Number.parseInt(crypto.randomUUID().slice(0, 8), 16) % 6_000;
 const expiredTestDay = Date.UTC(2000, 0, 1) + dayOffset * 86_400_000;
 const futureTestDay = Date.UTC(2050, 0, 1) + dayOffset * 86_400_000;
+let reservationWindowHelperOverridden = false;
+let reservationWindowTestSequence: string | undefined;
 type Slot = '09' | '13' | '16';
 type DispatchStatus =
   | 'CLAIMED'
@@ -78,6 +84,35 @@ async function reserve(sql: Sql, dayIndex: number, slot: Slot, testDay = futureT
     )
   `) as { reservation_status: string }[];
   return { identity, nonce, status: rows[0]?.reservation_status };
+}
+
+async function reserveAsServiceRole(dayIndex: number, slot: Slot, testDay = futureTestDay) {
+  return primary.begin(async (transaction) => {
+    await transaction.unsafe('SET LOCAL ROLE service_role');
+    const identity = requestIdentity(dayIndex, slot, testDay);
+    const day = new Date(testDay + dayIndex * 86_400_000).toISOString().slice(0, 10);
+    const utcHour: Record<Slot, string> = { '09': '12', '13': '16', '16': '19' };
+    const nonce = crypto.randomUUID();
+    const rows = (await transaction<{ reservation_status: string }[]>`
+      SELECT reservation_status
+      FROM public.reserve_daily6_scheduler_dispatch(
+        ${identity},
+        ${crypto.randomUUID()}::uuid,
+        ${nonce}::uuid,
+        ${new Date(`${day}T${utcHour[slot]}:07:00.000Z`)}::timestamptz
+      )
+    `) as { reservation_status: string }[];
+    return { identity, nonce, status: rows[0]?.reservation_status };
+  });
+}
+
+async function rowCountForIdentity(identity: string) {
+  const rows = await primary<{ count: number }[]>`
+    SELECT count(*)::integer AS count
+    FROM public.daily6_scheduler_dispatches
+    WHERE request_identity = ${identity}
+  `;
+  return rows[0]?.count ?? 0;
 }
 
 async function insertDispatch(
@@ -1225,6 +1260,8 @@ try {
   // boundary tests; the mutating RPC always passes clock_timestamp().
   await primary.unsafe(claimWindowMigration);
   await primary.unsafe(claimWindowMigration);
+  await primary.unsafe(reservationWindowMigration);
+  await primary.unsafe(reservationWindowMigration);
 
   const claimWindowPrivileges = await primary<
     {
@@ -1275,6 +1312,63 @@ try {
     helper_discovery_execute: false,
     helper_service_execute: false,
     claim_discovery_execute: true,
+  });
+
+  const reservationPrivileges = await primary<
+    {
+      reservation_service_execute: boolean;
+      reservation_anon_execute: boolean;
+      reservation_api_execute: boolean;
+      reservation_discovery_execute: boolean;
+      helper_service_execute: boolean;
+      helper_reservation_owner_execute: boolean;
+    }[]
+  >`
+    SELECT
+      has_function_privilege(
+        'service_role',
+        'public.reserve_daily6_scheduler_dispatch(text,uuid,uuid,timestamptz)',
+        'EXECUTE'
+      ) AS reservation_service_execute,
+      has_function_privilege(
+        'anon',
+        'public.reserve_daily6_scheduler_dispatch(text,uuid,uuid,timestamptz)',
+        'EXECUTE'
+      ) AS reservation_anon_execute,
+      has_function_privilege(
+        'lead_finder_api_runtime',
+        'public.reserve_daily6_scheduler_dispatch(text,uuid,uuid,timestamptz)',
+        'EXECUTE'
+      ) AS reservation_api_execute,
+      has_function_privilege(
+        'lead_finder_discovery_runtime',
+        'public.reserve_daily6_scheduler_dispatch(text,uuid,uuid,timestamptz)',
+        'EXECUTE'
+      ) AS reservation_discovery_execute,
+      has_function_privilege(
+        'service_role',
+        'lead_finder_internal.daily6_scheduler_claim_window_open(text,timestamptz,timestamptz)',
+        'EXECUTE'
+      ) AS helper_service_execute,
+      has_function_privilege(
+        pg_catalog.pg_get_userbyid(reservation_function.proowner),
+        'lead_finder_internal.daily6_scheduler_claim_window_open(text,timestamptz,timestamptz)',
+        'EXECUTE'
+      ) AS helper_reservation_owner_execute
+    FROM pg_catalog.pg_proc AS reservation_function
+    JOIN pg_catalog.pg_namespace AS reservation_schema
+      ON reservation_schema.oid = reservation_function.pronamespace
+    WHERE reservation_schema.nspname = 'public'
+      AND reservation_function.proname = 'reserve_daily6_scheduler_dispatch'
+      AND reservation_function.pronargs = 4
+  `;
+  assert.deepEqual(reservationPrivileges[0], {
+    reservation_service_execute: true,
+    reservation_anon_execute: false,
+    reservation_api_execute: false,
+    reservation_discovery_execute: false,
+    helper_service_execute: false,
+    helper_reservation_owner_execute: true,
   });
 
   const deterministicWindowDate = '2026-12-07';
@@ -1343,6 +1437,30 @@ try {
   );
   assert.equal(await claimWindowOpen('09', null, null), false);
 
+  await primary`TRUNCATE TABLE public.daily6_scheduler_dispatches`;
+  const futureReservationIdentity = requestIdentity(59, '09', futureTestDay);
+  await assert.rejects(
+    reserveAsServiceRole(59, '09', futureTestDay),
+    /DAILY6_SCHEDULER_RESERVATION_OUTSIDE_WINDOW/u,
+  );
+  assert.equal(await rowCountForIdentity(futureReservationIdentity), 0);
+  assert.equal(await activeFenceCount(), 0, 'future reservations must not occupy the global fence');
+
+  const expiredReservationIdentity = requestIdentity(58, '13', expiredTestDay);
+  await assert.rejects(
+    reserveAsServiceRole(58, '13', expiredTestDay),
+    /DAILY6_SCHEDULER_RESERVATION_OUTSIDE_WINDOW/u,
+  );
+  assert.equal(await rowCountForIdentity(expiredReservationIdentity), 0);
+  assert.equal(await activeFenceCount(), 0, 'expired reservations must not occupy the global fence');
+
+  const existingFuture = await insertDispatch(57, '16', 'DISPATCH_ACCEPTED', futureTestDay);
+  const existingFutureReplay = await reserveAsServiceRole(57, '16', futureTestDay);
+  assert.equal(existingFutureReplay.status, 'IDENTITY_ALREADY_EXISTS');
+  assert.equal(await rowCountForIdentity(existingFuture.identity), 1);
+  assert.equal(await activeFenceCount(), 1, 'existing identity state must be preserved');
+  await primary`TRUNCATE TABLE public.daily6_scheduler_dispatches`;
+
   const earlyAccepted = await insertDispatch(59, '09', 'DISPATCH_ACCEPTED', futureTestDay);
   const earlyClaim = await claim(earlyAccepted.identity, earlyAccepted.nonce);
   assert.equal(earlyClaim, false, 'EARLY_WORKFLOW_CLAIM_REJECTED');
@@ -1353,7 +1471,90 @@ try {
   assert.equal(await activeFenceCount(), 1, 'early rejection must preserve the active fence');
   await primary`TRUNCATE TABLE public.daily6_scheduler_dispatches`;
 
+  // Deterministically simulate a reservation window closing while a write is
+  // in progress. This override exists only in the disposable integration DB
+  // and is restored from migration 0079 in finally before other scripts use it.
+  reservationWindowTestSequence = `daily6_reservation_window_test_${crypto.randomUUID().replaceAll('-', '')}`;
+  await primary.unsafe(
+    `CREATE SEQUENCE public.${reservationWindowTestSequence} START WITH 1 INCREMENT BY 1`,
+  );
+  await primary.unsafe(`
+    DO $$
+    DECLARE reservation_owner name;
+    BEGIN
+      SELECT pg_catalog.pg_get_userbyid(reservation_function.proowner)
+        INTO reservation_owner
+        FROM pg_catalog.pg_proc AS reservation_function
+        JOIN pg_catalog.pg_namespace AS reservation_schema
+          ON reservation_schema.oid = reservation_function.pronamespace
+       WHERE reservation_schema.nspname = 'public'
+         AND reservation_function.proname = 'reserve_daily6_scheduler_dispatch'
+         AND reservation_function.pronargs = 4;
+      IF reservation_owner IS NULL THEN
+        RAISE EXCEPTION 'DAILY6_TEST_RESERVATION_OWNER_NOT_FOUND';
+      END IF;
+      EXECUTE format(
+        'GRANT USAGE, SELECT, UPDATE ON SEQUENCE public.%I TO %I',
+        '${reservationWindowTestSequence}',
+        reservation_owner
+      );
+    END
+    $$;
+  `);
+  await primary.unsafe(`
+    CREATE OR REPLACE FUNCTION lead_finder_internal.daily6_scheduler_claim_window_open(
+      p_slot text,
+      p_scheduled_at timestamptz,
+      p_now timestamptz
+    )
+    RETURNS boolean
+    LANGUAGE plpgsql
+    VOLATILE
+    SET search_path = pg_catalog
+    AS $test_helper$
+    DECLARE invocation bigint;
+    BEGIN
+      invocation := pg_catalog.nextval(
+        'public.${reservationWindowTestSequence}'::pg_catalog.regclass
+      );
+      RETURN invocation % 2 = 1;
+    END
+    $test_helper$;
+  `);
+  reservationWindowHelperOverridden = true;
+
+  const postInsertRollbackIdentity = requestIdentity(56, '09', futureTestDay);
+  await assert.rejects(
+    reserveAsServiceRole(56, '09', futureTestDay),
+    /DAILY6_SCHEDULER_RESERVATION_OUTSIDE_WINDOW/u,
+  );
+  assert.equal(await rowCountForIdentity(postInsertRollbackIdentity), 0);
+  assert.equal(await activeFenceCount(), 0, 'late post-insert rejection must roll back its row');
+
+  const activeReservation = await insertDispatch(55, '16', 'CLAIMED', futureTestDay);
+  const busyRollbackIdentity = requestIdentity(54, '13', futureTestDay);
+  await assert.rejects(
+    reserveAsServiceRole(54, '13', futureTestDay),
+    /DAILY6_SCHEDULER_RESERVATION_OUTSIDE_WINDOW/u,
+  );
+  assert.equal(await rowCountForIdentity(busyRollbackIdentity), 0);
+  assert.equal(await rowCountForIdentity(activeReservation.identity), 1);
+  assert.equal(await activeFenceCount(), 1, 'late busy-fence rejection must preserve only the original fence');
+  await primary`TRUNCATE TABLE public.daily6_scheduler_dispatches`;
+
   console.log('daily6-scheduler-orphan-reaper.integration PASS');
 } finally {
-  await Promise.all([primary.end(), secondary.end()]);
+  try {
+    if (reservationWindowHelperOverridden) {
+      await primary.unsafe(claimWindowMigration);
+      await primary.unsafe(reservationWindowMigration);
+    }
+    if (reservationWindowTestSequence) {
+      await primary.unsafe(
+        `DROP SEQUENCE IF EXISTS public.${reservationWindowTestSequence}`,
+      );
+    }
+  } finally {
+    await Promise.all([primary.end(), secondary.end()]);
+  }
 }

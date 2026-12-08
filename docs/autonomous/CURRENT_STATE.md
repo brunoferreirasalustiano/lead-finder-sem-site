@@ -1,19 +1,21 @@
 # Lead Finder Brasil — Current Autonomous State
 
-Last reconciled: 2026-12-07T23:29Z.
+Last reconciled: 2026-12-07T23:54Z.
 
-## Current checkpoint — A1 direct-transition guard CI follow-up — 2026-12-07T23:29Z
+## Current checkpoint — A1 validated; R03 claim-window hardening — 2026-12-07T23:54Z
 
-The prior A1 source SHA passed CI, but independent review found that direct `service_role` DML could claim a row or mark it `WORKFLOW_FAILED`, releasing the global fence. The first attempted owner-bound guard was pushed and its exact-SHA CI failed on PostgreSQL 16 and 17: the direct `CLAIMED -> WORKFLOW_FAILED` assertion received SQLSTATE `42501` instead of the expected guard exception `P0001`. That CI run did not include the database error message, so the precise source of `42501` is not yet proven. The follow-up changes catalog resolution to avoid schema/function visibility lookups and make the integration assertion print the database error if it fails again. Local checks pass, but this follow-up is still uncommitted and has not run against PostgreSQL/CI; it is not approved for hosted promotion.
+The A1 owner-bound transition guard passed exact-SHA CI on PostgreSQL 16 and 17. Independent static review found no new P1/P2 issue in that follow-up; the original `42501` cause remains unproven because the failing run omitted the server message. R03 was then confirmed in the current claim RPC: it enforced only the upper time bound, allowing a future scheduled dispatch to be claimed early if invoked directly. A separate additive migration 0079 now applies a database-side lower bound while retaining the existing slot deadlines. The code and tests are local and uncommitted; full local unit/coverage, build, lint, typecheck and audit pass, but the PostgreSQL integration requires CI because this workspace has no Docker or `DATABASE_URL`. No hosted migration/deploy or commercial send has occurred.
 
 ```text
 A1_BRANCH=codex/daily6-accepted-reaper-20261207
-A1_LOCAL_HEAD=fd73e59d0e575f23d12af4c5be377011d1d09958
-A1_REMOTE_HEAD=fd73e59d0e575f23d12af4c5be377011d1d09958 (before follow-up commit)
+A1_VALIDATED_HEAD=01fdc1a0572a0c7c9a63b2b750c866a16e9902df
 A1_BASE_VALIDATED_SOURCE_SHA=5fe5302cc2e0f45f42e6482aca202348c7fc9d2c
 A1_BASE_CI_RUN=47935045160 (SUCCESS; prior source SHA only)
 A1_FIRST_GUARD_CI=47941743818 FAIL (PostgreSQL 16 and 17; direct failure transition returned 42501, expected P0001)
-A1_FOLLOWUP=UNCOMMITTED; pg_catalog namespace/procedure scan plus database-error assertion context
+A1_FOLLOWUP_CI=47944473876 SUCCESS (exact HEAD 01fdc1a; integration/PG16 and PostgreSQL 17 preflight PASS)
+A1_R06=PATCHED_ON_HML_LINEAGE; direct service_role claim/failure denied and authorized function paths pass PG16/17
+A1_FOLLOWUP=pg_catalog namespace/procedure scan plus database-error assertion context
+A1_ORIGINAL_42501_ROOT_CAUSE=NOT_PROVEN (old CI omitted the server message; follow-up no longer reproduces)
 A1_GUARD=SECURITY_INVOKER; current_user must match claim/finalizer/reaper SECURITY DEFINER owner
 A1_REGRESSIONS=direct claim/failure denied; fence preserved; authorized RPCs and DISPATCH_* result patches retained; concurrency race covered
 A1_STATIC_MIGRATION_TEST=8/8 PASS
@@ -24,24 +26,42 @@ A1_BUILD=PASS
 A1_LINT=PASS
 A1_NPM_AUDIT=0 vulnerabilities
 A1_GIT_DIFF_CHECK=PASS
-A1_POSTGRES_INTEGRATION=NOT RUN LOCALLY (no authorized local DB; exact follow-up CI pending)
-A1_FOLLOWUP_CI=NOT RUN
-A1_REVIEW=NEW_DELTA_PENDING
-A1_R03=OPEN_DB_CLAIM_TIME_LOWER_BOUND
+A1_POSTGRES_INTEGRATION=PASS_IN_CI (PostgreSQL 16 integration and PostgreSQL 17 migration preflight, exact SHA)
+A1_REVIEW=ACCEPT_CONTAINMENT_ONLY; NO_NEW_A1_BLOCKER
+A1_R03=PATCHED_LOCALLY; EXACT_CI_AND_INDEPENDENT_REVIEW_PENDING
+A1_R03_MIGRATION=0079_daily6_claim_lower_time_bound.sql
+A1_R03_BEHAVIOR=DATABASE_CLAIM_REJECTS_BEFORE_SCHEDULE_AND_AT_OR_AFTER_EXISTING_EXCLUSIVE_DEADLINE
+A1_R03_TESTS=PURE_WINDOW_BOUNDARIES_09_13_16; INVALID_AND_NULL_INPUTS; EARLY_RPC_REJECTION_PRESERVES_STATUS_AND_FENCE; ACL; MIGRATION_APPLY_TWICE
+A1_R03_FOCUSED_TESTS=9/9 PASS
+A1_R03_FULL_VITEST=136 files PASS / 1 skipped; 5170 passed / 8 skipped
+A1_R03_COVERAGE=PASS (statements 93.11%; branches 90.40%; functions 94.07%; lines 96.54%)
+A1_R03_TYPECHECK=PASS
+A1_R03_BUILD=PASS
+A1_R03_LINT=PASS
+A1_R03_NPM_AUDIT=0 vulnerabilities
+A1_R03_GIT_DIFF_CHECK=PASS
+A1_R03_LOCAL_POSTGRES_INTEGRATION=NOT RUN (Docker and DATABASE_URL unavailable)
+A1_R03_EXACT_SHA_CI=NOT RUN
+A1_R03_RELEASE_READY=false
 A1_RELEASE_READY=false
 A1_FUNCTIONAL_PR_CAP=FULL (#369,#382)
-A1_PR=NOT OPENED
+A1_PR=NOT OPENED (current branch is HML-lineage; main/HML history diverges and migration 0078 is absent from main)
+MAIN_SHA=59b1ba13202cf17a2646541e8f61350c0f96e07a
+HML_BRANCH_SHA=00edee1bde1ba815ae32920ecf12732fe2a2b098
+MAIN_TO_A1_DIVERGENCE=131_MAIN_ONLY_COMMITS / 386_A1_LINEAGE_ONLY_COMMITS
+MIGRATION_0078_ON_MAIN=ABSENT
 HOSTED_MIGRATION=NOT APPLIED
-RENDER=UNCHANGED
-SUPABASE=UNCHANGED
+RENDER_READONLY_REVALIDATION=NOT RUN
+SUPABASE_READONLY_REVALIDATION=NOT RUN
+HOSTED_MUTATIONS=NONE
 PROVIDER_CALLS=0
 GMAIL_CALLS=0
 REAL_EMAILS_SENT=0
 ```
 
-The local guard keeps the trigger `SECURITY INVOKER` and uses catalog-derived owners rather than caller-controlled settings. The current local follow-up replaces `to_regprocedure`/`pg_get_userbyid` with an explicit `pg_proc`/`pg_namespace` scan and compares owner OIDs; this is a hypothesis-driven fix for a visibility/authorization lookup failure, not yet a proven root cause. Direct `service_role` transitions to `WORKFLOW_CLAIMED` and preclaim `WORKFLOW_FAILED` must be denied while the global fence remains held. Only the SECURITY DEFINER claim, finalizer, or reaper path may perform its respective transition. The Edge's `DISPATCH_ACCEPTED`, `DISPATCH_REJECTED`, and `DISPATCH_AMBIGUOUS` result updates remain allowed. The integration script tests denied transitions, fence preservation under a concurrent reservation, and authorized function paths; PostgreSQL 16/17 CI is required to validate this follow-up.
+The guard keeps the trigger `SECURITY INVOKER` and uses catalog-derived owners rather than caller-controlled settings. The passing PostgreSQL integration proves direct `service_role` transitions to `WORKFLOW_CLAIMED` and preclaim `WORKFLOW_FAILED` are rejected, the global fence remains held, and the authorized SECURITY DEFINER claim/finalizer/reaper paths remain usable. The Edge's `DISPATCH_ACCEPTED`, `DISPATCH_REJECTED`, and `DISPATCH_AMBIGUOUS` result updates remain allowed. The original `42501` was eliminated by the catalog-lookup follow-up, but its exact originating privilege check was not captured by the failed run; do not report a more specific root cause.
 
-`R03` remains a separate release blocker: the database claim RPC lacks its own lower time bound (`now >= scheduled_at`), even though the normal Edge slot resolver enforces natural timing. Do not broaden this targeted A1 patch to R03 without a separate scope review. No hosted migration, Render deployment, scheduler/config change, provider/Gmail call, or commercial send was made.
+`R03` is patched locally by additive migration 0079. A deterministic pure predicate tests the start and exclusive-deadline boundaries for all slots; the mutating RPC never accepts an injected clock and always passes PostgreSQL `clock_timestamp()`. The integration test applies migration 0079 twice, verifies the helper is not executable by the scoped runtime roles, confirms the claim RPC grant remains, tests all boundaries, and asserts an early future claim remains `DISPATCH_ACCEPTED` and keeps the global fence. Exact PostgreSQL CI is still required. The branch cannot be submitted directly as a normal PR to `main` without first reconciling lineage: at the last remote observation, `main` and this HML lineage differed by 131 vs. 386 unique commits, migration 0078 was absent from `main`, and PR capacity was full (#369 and #382). These remote observations have not been refreshed in this checkpoint. No hosted migration, Render deployment, scheduler/config change, provider/Gmail call, or commercial send was made.
 
 ## Historical checkpoint — A1 privilege and transition hardening — 2026-12-07T22:15Z
 

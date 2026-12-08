@@ -38,6 +38,10 @@ const globalFenceMigration = await readFile(
   new URL('../database/migrations/0078_daily6_global_execution_fence.sql', import.meta.url),
   'utf8',
 );
+const claimWindowMigration = await readFile(
+  new URL('../database/migrations/0079_daily6_claim_lower_time_bound.sql', import.meta.url),
+  'utf8',
+);
 const globalFenceMigrationForRunner = prepareMigrationSqlForRunner(globalFenceMigration);
 const primary = postgres(databaseUrl, { max: 1 });
 const secondary = postgres(databaseUrl, { max: 1 });
@@ -147,6 +151,17 @@ async function claim(identity: string, nonce: string) {
     [identity, nonce],
   )) as unknown as { claimed: boolean }[];
   return rows[0]?.claimed;
+}
+
+async function claimWindowOpen(slot: string, scheduledAt: string | null, now: string | null) {
+  const rows = await primary<{ open: boolean }[]>`
+    SELECT lead_finder_internal.daily6_scheduler_claim_window_open(
+      ${slot},
+      ${scheduledAt}::timestamptz,
+      ${now}::timestamptz
+    ) AS open
+  `;
+  return rows[0]?.open ?? false;
 }
 
 async function finalize(nonce: string, status: 'WORKFLOW_SUCCEEDED' | 'WORKFLOW_FAILED') {
@@ -1203,6 +1218,139 @@ try {
   });
   assert.equal(await finalizeAsDiscoveryRuntime(directAccepted.nonce), false);
   assert.equal(await activeFenceCount(), 1);
+  await primary`TRUNCATE TABLE public.daily6_scheduler_dispatches`;
+
+  // Apply the additive lower-bound migration twice to prove it is idempotent.
+  // The helper takes an explicit clock only for deterministic, read-only
+  // boundary tests; the mutating RPC always passes clock_timestamp().
+  await primary.unsafe(claimWindowMigration);
+  await primary.unsafe(claimWindowMigration);
+
+  const claimWindowPrivileges = await primary<
+    {
+      helper_anon_execute: boolean;
+      helper_authenticated_execute: boolean;
+      helper_api_execute: boolean;
+      helper_discovery_execute: boolean;
+      helper_service_execute: boolean;
+      claim_discovery_execute: boolean;
+    }[]
+  >`
+    SELECT
+      has_function_privilege(
+        'anon',
+        'lead_finder_internal.daily6_scheduler_claim_window_open(text,timestamptz,timestamptz)',
+        'EXECUTE'
+      ) AS helper_anon_execute,
+      has_function_privilege(
+        'authenticated',
+        'lead_finder_internal.daily6_scheduler_claim_window_open(text,timestamptz,timestamptz)',
+        'EXECUTE'
+      ) AS helper_authenticated_execute,
+      has_function_privilege(
+        'lead_finder_api_runtime',
+        'lead_finder_internal.daily6_scheduler_claim_window_open(text,timestamptz,timestamptz)',
+        'EXECUTE'
+      ) AS helper_api_execute,
+      has_function_privilege(
+        'lead_finder_discovery_runtime',
+        'lead_finder_internal.daily6_scheduler_claim_window_open(text,timestamptz,timestamptz)',
+        'EXECUTE'
+      ) AS helper_discovery_execute,
+      has_function_privilege(
+        'service_role',
+        'lead_finder_internal.daily6_scheduler_claim_window_open(text,timestamptz,timestamptz)',
+        'EXECUTE'
+      ) AS helper_service_execute,
+      has_function_privilege(
+        'lead_finder_discovery_runtime',
+        'lead_finder_internal.claim_daily6_scheduler_dispatch(text,uuid)',
+        'EXECUTE'
+      ) AS claim_discovery_execute
+  `;
+  assert.deepEqual(claimWindowPrivileges[0], {
+    helper_anon_execute: false,
+    helper_authenticated_execute: false,
+    helper_api_execute: false,
+    helper_discovery_execute: false,
+    helper_service_execute: false,
+    claim_discovery_execute: true,
+  });
+
+  const deterministicWindowDate = '2026-12-07';
+  const boundaryCases = [
+    {
+      slot: '09',
+      localScheduledAt: '09:07:00',
+      beforeScheduledAt: '09:06:59.999999',
+      lastMicrosecondBeforeDeadline: '13:00:00.999999',
+      atExclusiveDeadline: '13:00:01',
+    },
+    {
+      slot: '13',
+      localScheduledAt: '13:07:00',
+      beforeScheduledAt: '13:06:59.999999',
+      lastMicrosecondBeforeDeadline: '15:00:00.999999',
+      atExclusiveDeadline: '15:00:01',
+    },
+    {
+      slot: '16',
+      localScheduledAt: '16:07:00',
+      beforeScheduledAt: '16:06:59.999999',
+      lastMicrosecondBeforeDeadline: '20:00:00.999999',
+      atExclusiveDeadline: '20:00:01',
+    },
+  ] as const;
+  for (const boundary of boundaryCases) {
+    const scheduledAt = `${deterministicWindowDate}T${boundary.localScheduledAt}-03:00`;
+    const beforeScheduledAt = `${deterministicWindowDate}T${boundary.beforeScheduledAt}-03:00`;
+    const lastMicrosecondBeforeDeadline = `${deterministicWindowDate}T${boundary.lastMicrosecondBeforeDeadline}-03:00`;
+    const atExclusiveDeadline = `${deterministicWindowDate}T${boundary.atExclusiveDeadline}-03:00`;
+    assert.equal(
+      await claimWindowOpen(boundary.slot, scheduledAt, beforeScheduledAt),
+      false,
+      `slot ${boundary.slot} must reject a pre-schedule clock`,
+    );
+    assert.equal(
+      await claimWindowOpen(boundary.slot, scheduledAt, scheduledAt),
+      true,
+      `slot ${boundary.slot} must allow the exact scheduled instant`,
+    );
+    assert.equal(
+      await claimWindowOpen(boundary.slot, scheduledAt, lastMicrosecondBeforeDeadline),
+      true,
+      `slot ${boundary.slot} must allow the last microsecond before its deadline`,
+    );
+    assert.equal(
+      await claimWindowOpen(boundary.slot, scheduledAt, atExclusiveDeadline),
+      false,
+      `slot ${boundary.slot} must reject its exclusive deadline`,
+    );
+  }
+  assert.equal(
+    await claimWindowOpen(
+      '10',
+      `${deterministicWindowDate}T10:07:00-03:00`,
+      `${deterministicWindowDate}T10:07:00-03:00`,
+    ),
+    false,
+  );
+  const wrongMinuteScheduledAt = `${deterministicWindowDate}T09:08:00-03:00`;
+  assert.equal(await claimWindowOpen('09', wrongMinuteScheduledAt, wrongMinuteScheduledAt), false);
+  assert.equal(
+    await claimWindowOpen('09', `${deterministicWindowDate}T09:07:00-03:00`, null),
+    false,
+  );
+  assert.equal(await claimWindowOpen('09', null, null), false);
+
+  const earlyAccepted = await insertDispatch(59, '09', 'DISPATCH_ACCEPTED', futureTestDay);
+  const earlyClaim = await claim(earlyAccepted.identity, earlyAccepted.nonce);
+  assert.equal(earlyClaim, false, 'EARLY_WORKFLOW_CLAIM_REJECTED');
+  assert.deepEqual(await statusFor(earlyAccepted.nonce), {
+    status: 'DISPATCH_ACCEPTED',
+    error_class: null,
+  });
+  assert.equal(await activeFenceCount(), 1, 'early rejection must preserve the active fence');
   await primary`TRUNCATE TABLE public.daily6_scheduler_dispatches`;
 
   console.log('daily6-scheduler-orphan-reaper.integration PASS');

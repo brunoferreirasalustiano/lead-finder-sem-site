@@ -1,12 +1,12 @@
 # Lead Finder Brasil — Current Autonomous State
 
-## Current checkpoint — R03 reservation-window CI correction in progress — 2026-12-08T01:04Z
+## Current checkpoint — R03 reservation-window exact CI PASS — 2026-12-08T01:12Z
 
 Independent review confirmed that `reserve_daily6_scheduler_dispatch()` had no database-side clock-window check. Migration `0080_daily6_reservation_time_bound.sql` now reuses the PostgreSQL window predicate introduced by 0079, preserving idempotency for an existing identity, the advisory/global-fence behavior, service-role-only reservation EXECUTE, and the trusted function-owner boundary for the helper. It checks the DB clock after serialization and again after the normal or global-fence-rejection write, so a reservation that outlives the window is rejected transactionally. No production clock override is introduced.
 
 The disposable PostgreSQL integration script applies 0080 twice; checks future and expired reservations create no row/fence; and checks an existing future identity remains idempotent. Its timestamps are now derived in PostgreSQL with `AT TIME ZONE 'America/Sao_Paulo'`, avoiding historical DST assumptions. A temporary helper override now covers successful reservation, same-identity replay, global-fence rejection, and rollback when the window closes after a write. The override and test sequence are restored/removed in `finally` before subsequent integration scripts can use the database. The Edge regression confirms a reservation-window denial fails closed before the GitHub dispatch call.
 
-Local evidence: targeted migration/Edge tests 26/26 PASS; full Vitest 137 files PASS / 1 skipped, 5,177 passed / 8 skipped; coverage PASS (93.11% statements, 90.40% branches, 94.07% functions, 96.54% lines); typecheck, build, lint and `npm audit --audit-level=high` PASS (0 vulnerabilities). CI run `47956948013` first failed because the integration script had a duplicate declaration; that was fixed in commit `8a7be7dbc4ef25abd1ca2d6c4f1d779d73c4c78d`. Exact CI rerun `47957621106` applied migrations twice and passed registry parity on PostgreSQL 16/17, then both database jobs failed in the new test at line 1450: historical test dates were converted with a fixed UTC offset, causing `DAILY6_SCHEDULER_RESERVATION_TIME_MISMATCH` instead of the expected outside-window error. This is a test-fixture defect, not evidence of a production migration defect. The current uncommitted follow-up replaces those fixed-offset conversions with PostgreSQL timezone conversion and adds positive-path assertions. Local typecheck/build/lint and the 5 focused migration tests pass; the PostgreSQL integration must be rerun in CI because local PostgreSQL/Docker are unavailable. No PR opened, no hosted migration/deploy/config change, scheduler action, provider call, Gmail call or commercial send.
+Local evidence: targeted migration/Edge tests 26/26 PASS; full Vitest 137 files PASS / 1 skipped, 5,177 passed / 8 skipped; coverage PASS (93.11% statements, 90.40% branches, 94.07% functions, 96.54% lines); typecheck, build, lint and `npm audit --audit-level=high` PASS (0 vulnerabilities). CI run `47956948013` first failed because the integration script had a duplicate declaration; that was fixed in commit `8a7be7dbc4ef25abd1ca2d6c4f1d779d73c4c78d`. Exact rerun `47957621106` exposed a historical-DST test-fixture defect on both PostgreSQL versions; the follow-up at `d1a2a8b8e2d5d098e8b78cc960559ccf377ad8b4` replaced fixed UTC offsets with PostgreSQL timezone conversion and added positive reservation, replay, busy-fence, and rollback assertions. Exact CI run `47959070432` passed: PostgreSQL 16 integration, PostgreSQL 17 migration preflight, build/type/lint/full tests, restore-compose, and PII contracts; multiarch was skipped by the workflow's manual-dispatch condition. Independent static review accepted the delta with no new P0/P1/P2 findings; final release approval remains false pending branch/PR lineage reconciliation. No PR opened, no hosted migration/deploy/config change, scheduler action, provider call, Gmail call or commercial send.
 
 ```text
 R03_RESERVATION_WINDOW_MIGRATION=0080_FEATURE_BRANCH
@@ -19,8 +19,8 @@ R03_RESERVATION_WINDOW_BUILD=PASS
 R03_RESERVATION_WINDOW_TYPECHECK=PASS
 R03_RESERVATION_WINDOW_LINT=PASS
 R03_RESERVATION_WINDOW_AUDIT=PASS (0 HIGH OR CRITICAL VULNERABILITIES)
-R03_RESERVATION_WINDOW_POSTGRES_CI=47957621106 FAILED_TEST_FIXTURE_DST (PG16/PG17); MIGRATION_APPLY_TWICE AND REGISTRY PARITY PASSED
-R03_RESERVATION_WINDOW_FOLLOWUP=LOCAL_UNCOMMITTED (PG_AT_TIME_ZONE_FIXTURES; POSITIVE_PATH_COVERAGE); EXACT_CI_PENDING
+R03_RESERVATION_WINDOW_POSTGRES_CI=47959070432 SUCCESS (PG16_INTEGRATION; PG17_PREFLIGHT; MULTIARCH_SKIPPED_BY_MANUAL_DISPATCH)
+R03_RESERVATION_WINDOW_FOLLOWUP=d1a2a8b8e2d5d098e8b78cc960559ccf377ad8b4; STATIC_REVIEW_ACCEPTED; EXACT_CI_PASS
 R03_RESERVATION_WINDOW_RELEASE_READY=false
 R03_RESERVATION_WINDOW_HOSTED_MIGRATION=NOT APPLIED
 R03_RESERVATION_WINDOW_RENDER_DEPLOY=NOT RUN
@@ -30,9 +30,9 @@ GMAIL_CALLS=0
 REAL_EMAILS_SENT=0
 ```
 
-Next gate: review and commit/push the DST-safe fixture and positive-path coverage, rerun full PostgreSQL 16/17 CI on that exact SHA, obtain independent review, and only then reconcile branch/PR lineage. Do not apply 0080 to HML or deploy before those gates.
+Next gate: reconcile branch ancestry/base and scope against main/HML before opening a PR. Do not apply 0080 to HML or deploy until the correct PR target and hosted migration/deploy gates are reviewed.
 
-Last reconciled: 2026-12-08T01:04Z.
+Last reconciled: 2026-12-08T01:12Z.
 
 ## Current checkpoint — R03 claim-window exact CI PASS — 2026-12-08T00:21Z
 

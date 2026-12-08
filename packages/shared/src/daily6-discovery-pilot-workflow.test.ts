@@ -1,10 +1,9 @@
 import { readFile } from 'node:fs/promises';
 import { describe, expect, it } from 'vitest';
 
-const workflow = await readFile(
-  new URL('../../../.github/workflows/discovery-pilot.yml', import.meta.url),
-  'utf8',
-);
+const workflow = (
+  await readFile(new URL('../../../.github/workflows/discovery-pilot.yml', import.meta.url), 'utf8')
+).replace(/\r\n/gu, '\n');
 
 describe('bounded discovery pilot workflow', () => {
   it('retires the unsafe legacy workflow without credentials or hosted side effects', () => {

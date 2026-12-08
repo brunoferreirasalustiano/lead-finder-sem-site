@@ -42,6 +42,7 @@ jobs:
     timeout-minutes: 45
     env:
       HML_API_URL: ${{ vars.HML_API_URL }}
+      PGSSLMODE: require
       SUPABASE_SCHEDULER_ENABLED: ${{ vars.DAILY6_SUPABASE_SCHEDULER_ENABLED }}
       GITHUB_SCHEDULE_ENABLED: ${{ vars.DAILY6_GITHUB_SCHEDULE_ENABLED }}
       SUPABASE_DISPATCH_ACTOR: ${{ vars.DAILY6_SUPABASE_DISPATCH_ACTOR }}
@@ -149,6 +150,16 @@ jobs:
             echo "correlation_id=$correlation_id"
             echo "category=$category"
           } >> "$GITHUB_OUTPUT"
+
+      - name: Validate HML API and database targets before credentialed calls
+        id: target
+        shell: bash
+        env:
+          HML_API_URL: ${{ vars.HML_API_URL }}
+          DATABASE_URL: ${{ secrets.HML_DATABASE_URL }}
+        run: |
+          set -Eeuo pipefail
+          node scripts/assert-hml-database-target.js
 
       - name: Verify HML branch and operational SHA lineage
         shell: bash
@@ -319,21 +330,6 @@ jobs:
           echo "request_identity=$request_identity" >> "$GITHUB_OUTPUT"
           echo 'CONTROL_PLANE_PASS=true'
 
-      - name: Claim one Supabase scheduler dispatch
-        if: github.event_name == 'workflow_dispatch'
-        shell: bash
-        env:
-          REQUEST_IDENTITY: ${{ steps.discovery.outputs.request_identity }}
-          DISPATCH_NONCE: ${{ steps.slot.outputs.dispatch_nonce }}
-          HML_DATABASE_URL: ${{ secrets.HML_DATABASE_URL }}
-        run: |
-          set -Eeuo pipefail
-          [[ "$DISPATCH_NONCE" =~ ^[0-9a-fA-F-]{36}$ ]]
-          claim_result="$(psql "$HML_DATABASE_URL" -X -v ON_ERROR_STOP=1 -Atqc \
-            "select lead_finder_internal.claim_daily6_scheduler_dispatch('$REQUEST_IDENTITY', '$DISPATCH_NONCE'::uuid)")"
-          test "$claim_result" = 't'
-          echo 'SUPABASE_DISPATCH_CLAIM=PASS'
-
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -418,6 +414,44 @@ jobs:
             exit 1
           fi
           echo 'DISCOVERY_DATABASE_CAPABILITIES=PASS'
+
+      - name: Claim one Supabase scheduler dispatch
+        id: claim
+        if: github.event_name == 'workflow_dispatch'
+        shell: bash
+        env:
+          REQUEST_IDENTITY: ${{ steps.discovery.outputs.request_identity }}
+          DISPATCH_NONCE: ${{ steps.slot.outputs.dispatch_nonce }}
+          DISCOVERY_CATEGORY: ${{ steps.slot.outputs.category }}
+          SLOT_DEADLINE_EPOCH: ${{ steps.slot.outputs.deadline_epoch }}
+          OPERATIONAL_AUTHORIZATION: ${{ vars.DAILY6_OPERATIONAL_AUTHORIZATION }}
+          OPERATIONAL_AUTH_EXPIRES_AT: ${{ vars.DAILY6_OPERATIONAL_AUTH_EXPIRES_AT }}
+          HML_DATABASE_URL: ${{ secrets.HML_DATABASE_URL }}
+        run: |
+          set -Eeuo pipefail
+          [[ "$DISPATCH_NONCE" =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-5][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$ ]]
+          test "$OPERATIONAL_AUTHORIZATION" = 'DAILY6_NATIVE_SEND_AUTHORIZED_V1'
+          [[ "$OPERATIONAL_AUTH_EXPIRES_AT" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]]
+          if ! expires_epoch="$(date -u -d "$OPERATIONAL_AUTH_EXPIRES_AT" +%s 2>/dev/null)"; then
+            echo 'DAILY6_OPERATIONAL_AUTH_EXPIRES_AT_INVALID' >&2
+            exit 1
+          fi
+          canonical_expiry="$(date -u -d "$OPERATIONAL_AUTH_EXPIRES_AT" +%Y-%m-%dT%H:%M:%SZ)"
+          test "$canonical_expiry" = "$OPERATIONAL_AUTH_EXPIRES_AT"
+          now_epoch="$(date -u +%s)"
+          test "$expires_epoch" -gt "$now_epoch"
+          [[ "$SLOT_DEADLINE_EPOCH" =~ ^[0-9]+$ ]]
+          test "$now_epoch" -le "$SLOT_DEADLINE_EPOCH"
+          case "$DISCOVERY_CATEGORY" in
+            oficinas|autoeletricas|saloes-de-beleza|barbearias|clinicas|consultorios|restaurantes|lanchonetes|empresas-de-seguranca|prestadores-de-servicos) ;;
+            *) echo 'CATEGORY_NOT_ALLOWLISTED' >&2; exit 1 ;;
+          esac
+          claim_result="$(psql "$HML_DATABASE_URL" -X -v ON_ERROR_STOP=1 \
+            -v request_identity="$REQUEST_IDENTITY" \
+            -v dispatch_nonce="$DISPATCH_NONCE" -Atqc \
+            "select lead_finder_internal.claim_daily6_scheduler_dispatch(:'request_identity', :'dispatch_nonce'::uuid)")"
+          test "$claim_result" = 't'
+          echo 'SUPABASE_DISPATCH_CLAIM=PASS'
 
       - name: Enqueue one bounded Daily-6 discovery job
         shell: bash
@@ -605,7 +639,7 @@ jobs:
           echo 'DAILY6_API_RESULT=PASS'
 
       - name: Finalize Supabase scheduler dispatch
-        if: always() && github.event_name == 'workflow_dispatch' && steps.dispatch.outcome == 'success'
+        if: always() && github.event_name == 'workflow_dispatch' && steps.dispatch.outcome == 'success' && steps.target.outcome == 'success'
         shell: bash
         env:
           DISPATCH_NONCE: ${{ steps.dispatch.outputs.dispatch_nonce }}

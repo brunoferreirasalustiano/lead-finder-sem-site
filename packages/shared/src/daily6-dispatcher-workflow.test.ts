@@ -1,10 +1,21 @@
+import { spawnSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
 const workflow = await readFile(
   new URL('../../../.github/workflows/daily6-dispatcher.yml', import.meta.url),
   'utf8',
 );
+const hmlTargetGuardPath = fileURLToPath(
+  new URL('../../../scripts/assert-hml-database-target.js', import.meta.url),
+);
+
+const validateHmlTargets = (apiUrl: string, databaseUrl: string) =>
+  spawnSync(process.execPath, [hmlTargetGuardPath], {
+    encoding: 'utf8',
+    env: { ...process.env, HML_API_URL: apiUrl, DATABASE_URL: databaseUrl },
+  });
 
 const step = (name: string): string => {
   const start = workflow.indexOf(`      - name: ${name}`);
@@ -25,6 +36,7 @@ describe('native Daily-6 scheduler authorization gate', () => {
     expect(jobEnvStart).toBeGreaterThanOrEqual(0);
     expect(stepsStart).toBeGreaterThan(jobEnvStart);
     expect(jobEnv).not.toContain('secrets.');
+    expect(jobEnv).toContain('PGSSLMODE: require');
 
     expect(step('Verify loaded Daily-6 runtime contract')).toContain(
       'HML_DAILY6_TOKEN: ${{ secrets.HML_DAILY6_TOKEN }}',
@@ -59,8 +71,96 @@ describe('native Daily-6 scheduler authorization gate', () => {
     );
   });
 
+  it('confirms the HML API and Supabase project/role before credentialed calls', () => {
+    const targetStart = workflow.indexOf(
+      '- name: Validate HML API and database targets before credentialed calls',
+    );
+    const readinessStart = workflow.indexOf('- name: Verify HML readiness');
+    const firstBearer = workflow.indexOf('Authorization: Bearer $HML_DAILY6_TOKEN');
+    const firstDatabaseCall = workflow.indexOf('psql "$HML_DATABASE_URL"');
+    const targetStep = step('Validate HML API and database targets before credentialed calls');
+
+    expect(targetStart).toBeGreaterThanOrEqual(0);
+    expect(readinessStart).toBeGreaterThan(targetStart);
+    expect(firstBearer).toBeGreaterThan(targetStart);
+    expect(firstDatabaseCall).toBeGreaterThan(targetStart);
+    expect(targetStep).toContain('id: target');
+    expect(targetStep).toContain('HML_API_URL: ${{ vars.HML_API_URL }}');
+    expect(targetStep).toContain('DATABASE_URL: ${{ secrets.HML_DATABASE_URL }}');
+    expect(targetStep).toContain('node scripts/assert-hml-database-target.js');
+    expect(targetStep).not.toContain('curl ');
+    expect(targetStep).not.toContain('psql ');
+
+    const directDatabaseUrl =
+      'postgresql://lead_finder_discovery_runtime:synthetic@db.ondvzdvlwntrnieodifi.supabase.co:5432/postgres';
+    const validDirect = validateHmlTargets(
+      'https://lead-finder-api-hml.onrender.com/',
+      directDatabaseUrl,
+    );
+    const validPooler = validateHmlTargets(
+      'https://lead-finder-api-hml.onrender.com',
+      'postgresql://lead_finder_discovery_runtime.ondvzdvlwntrnieodifi:synthetic@aws-1-sa-east-1.pooler.supabase.com:6543/postgres',
+    );
+    const validDirectWithTlsMode = validateHmlTargets(
+      'https://lead-finder-api-hml.onrender.com',
+      'postgresql://lead_finder_discovery_runtime:synthetic@db.ondvzdvlwntrnieodifi.supabase.co/postgres?sslmode=require',
+    );
+
+    expect(validDirect.status).toBe(0);
+    expect(validPooler.status).toBe(0);
+    expect(validDirectWithTlsMode.status).toBe(0);
+
+    const invalidTargets = [
+      validateHmlTargets('https://attacker.example', directDatabaseUrl),
+      validateHmlTargets('https://lead-finder-api-hml.onrender.com/path', directDatabaseUrl),
+      validateHmlTargets(
+        'https://lead-finder-api-hml.onrender.com?target=other',
+        directDatabaseUrl,
+      ),
+      validateHmlTargets(
+        'https://lead-finder-api-hml.onrender.com',
+        'postgresql://lead_finder_discovery_runtime:synthetic@db.otherref.supabase.co:5432/postgres',
+      ),
+      validateHmlTargets(
+        'https://lead-finder-api-hml.onrender.com',
+        'postgresql://postgres:synthetic@db.ondvzdvlwntrnieodifi.supabase.co:5432/postgres',
+      ),
+      validateHmlTargets(
+        'https://lead-finder-api-hml.onrender.com',
+        'postgresql://lead_finder_discovery_runtime.otherref:synthetic@aws-1-sa-east-1.pooler.supabase.com:6543/postgres',
+      ),
+      validateHmlTargets(
+        'https://lead-finder-api-hml.onrender.com',
+        'postgresql://lead_finder_discovery_runtime:synthetic@db.ondvzdvlwntrnieodifi.supabase.co:5432/postgres?user=postgres',
+      ),
+      validateHmlTargets(
+        'https://lead-finder-api-hml.onrender.com',
+        'postgresql://lead_finder_discovery_runtime:synthetic@db.ondvzdvlwntrnieodifi.supabase.co:5432/postgres?sslmode=require&sslmode=verify-full',
+      ),
+      validateHmlTargets(
+        'https://lead-finder-api-hml.onrender.com',
+        'postgresql://lead_finder_discovery_runtime:synthetic@attacker.example:5432/postgres',
+      ),
+      validateHmlTargets(
+        'https://lead-finder-api-hml.onrender.com',
+        'postgresql://lead_finder_discovery_runtime@db.ondvzdvlwntrnieodifi.supabase.co:5432/postgres',
+      ),
+      validateHmlTargets(
+        'https://lead-finder-api-hml.onrender.com',
+        'postgresql://lead_finder_discovery_runtime:synthetic@db.ondvzdvlwntrnieodifi.supabase.co:9999/postgres',
+      ),
+    ];
+
+    for (const result of invalidTargets) {
+      expect(result.status).not.toBe(0);
+      expect(`${result.stdout}${result.stderr}`).not.toContain('synthetic');
+    }
+  });
+
   it('checks database capabilities before enqueue and preserves sanitized permission failures', () => {
-    const start = workflow.indexOf('- name: Validate bounded worker database identity before enqueue');
+    const start = workflow.indexOf(
+      '- name: Validate bounded worker database identity before enqueue',
+    );
     const enqueue = workflow.indexOf('- name: Enqueue one bounded Daily-6 discovery job');
     expect(start).toBeGreaterThan(0);
     const preflight = workflow.slice(start, enqueue);
@@ -92,7 +192,7 @@ describe('native Daily-6 scheduler authorization gate', () => {
     expect(gate).toContain('DAILY6_NATIVE_SEND_AUTHORIZED_V1');
     expect(workflow).not.toContain('schedule:');
     expect(workflow).not.toContain('github.event.schedule');
-    expect(workflow).not.toContain("GITHUB_EVENT_NAME" + '" = \'schedule\'');
+    expect(workflow).not.toContain('GITHUB_EVENT_NAME' + "\" = 'schedule'");
     expect(workflow).toContain('test "$date" = "$today"');
     expect(workflow).toContain('[[ "$slot" =~ ^(09|13|16)$ ]]');
     expect(workflow).toContain('test "${GITHUB_RUN_ATTEMPT:-1}" = \'1\'');
@@ -112,15 +212,11 @@ describe('native Daily-6 scheduler authorization gate', () => {
     expect(workflow).toContain('dispatch_nonce:');
     expect(workflow).toContain('test "$sha" = "$EXPECTED_OPERATIONAL_SHA"');
     expect(workflow).toContain('test "$remote_sha" = "$EXPECTED_BRANCH_SHA"');
-    expect(workflow).toContain(
-      'EXPECTED_HML_BRANCH_SHA: 00edee1bde1ba815ae32920ecf12732fe2a2b098',
-    );
+    expect(workflow).toContain('EXPECTED_HML_BRANCH_SHA: 00edee1bde1ba815ae32920ecf12732fe2a2b098');
     expect(workflow).toContain(
       'EXPECTED_OPERATIONAL_SHA: 163b6aae13d749387c6834da100b1d149b7c01b6',
     );
-    expect(workflow).toContain(
-      'compare/$EXPECTED_OPERATIONAL_SHA...$EXPECTED_BRANCH_SHA',
-    );
+    expect(workflow).toContain('compare/$EXPECTED_OPERATIONAL_SHA...$EXPECTED_BRANCH_SHA');
     expect(workflow).toContain(
       '[[ "$comparison_status" == "ahead" || "$comparison_status" == "identical" ]]',
     );
@@ -214,13 +310,24 @@ describe('native Daily-6 scheduler authorization gate', () => {
 
   it('atomically claims and terminalizes a Supabase dispatch around all commercial side effects', () => {
     const claimStart = workflow.indexOf('- name: Claim one Supabase scheduler dispatch');
+    const databaseValidationStart = workflow.indexOf(
+      '- name: Validate bounded worker database identity before enqueue',
+    );
     const enqueueStart = workflow.indexOf('- name: Enqueue one bounded Daily-6 discovery job');
     const finalizeStart = workflow.indexOf('- name: Finalize Supabase scheduler dispatch');
     expect(claimStart).toBeGreaterThanOrEqual(0);
+    expect(claimStart).toBeGreaterThan(databaseValidationStart);
     expect(enqueueStart).toBeGreaterThan(claimStart);
     expect(finalizeStart).toBeGreaterThan(enqueueStart);
     expect(workflow).toContain('claim_daily6_scheduler_dispatch');
     expect(workflow).toContain('test "$claim_result" = \'t\'');
+    const claim = step('Claim one Supabase scheduler dispatch');
+    expect(claim).toContain('test "$expires_epoch" -gt "$now_epoch"');
+    expect(claim).toContain('test "$now_epoch" -le "$SLOT_DEADLINE_EPOCH"');
+    expect(claim.indexOf('test "$expires_epoch" -gt "$now_epoch"')).toBeLessThan(
+      claim.indexOf('claim_daily6_scheduler_dispatch'),
+    );
+    expect(claim).not.toContain('/collect');
     expect(workflow).toContain('finalize_daily6_scheduler_dispatch');
     expect(workflow).toContain('finalize_result="$(psql');
     expect(workflow).toContain('test "$finalize_result" = \'t\'');
@@ -228,9 +335,7 @@ describe('native Daily-6 scheduler authorization gate', () => {
   });
 
   it('retains the validated nonce to terminalize a dispatch that expires before slot outputs', () => {
-    const envelopeStart = workflow.indexOf(
-      '- name: Validate Supabase scheduler dispatch envelope',
-    );
+    const envelopeStart = workflow.indexOf('- name: Validate Supabase scheduler dispatch envelope');
     const checkoutStart = workflow.indexOf('- name: Checkout default branch control plane');
     const slotStart = workflow.indexOf('- name: Resolve current Campinas slot without catch-up');
     const finalizeStart = workflow.indexOf('- name: Finalize Supabase scheduler dispatch');
@@ -244,7 +349,7 @@ describe('native Daily-6 scheduler authorization gate', () => {
     expect(envelope).toContain('test "$GITHUB_REF" = \'refs/heads/main\'');
     expect(envelope).toContain('echo "dispatch_nonce=$INPUT_DISPATCH_NONCE" >> "$GITHUB_OUTPUT"');
     expect(finalizer).toContain(
-      "if: always() && github.event_name == 'workflow_dispatch' && steps.dispatch.outcome == 'success'",
+      "if: always() && github.event_name == 'workflow_dispatch' && steps.dispatch.outcome == 'success' && steps.target.outcome == 'success'",
     );
     expect(finalizer).toContain('DISPATCH_NONCE: ${{ steps.dispatch.outputs.dispatch_nonce }}');
     expect(finalizer).not.toContain('steps.slot.outputs.dispatch_nonce');
@@ -403,7 +508,9 @@ describe('Daily-6 hosted discovery authentication preflight workflow', () => {
       new URL('../../../.github/workflows/daily6-discovery-preflight.yml', import.meta.url),
       'utf8',
     );
-    const databaseStep = hosted.indexOf('- name: Verify worker database capabilities without enqueue');
+    const databaseStep = hosted.indexOf(
+      '- name: Verify worker database capabilities without enqueue',
+    );
     expect(databaseStep).toBeGreaterThan(0);
     expect(databaseStep).toBeLessThan(hosted.indexOf('- name: Execute exactly one authenticated'));
     expect(hosted).toContain('DATABASE_URL: ${{ secrets.HML_DATABASE_URL }}');

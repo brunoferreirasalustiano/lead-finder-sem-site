@@ -1,6 +1,32 @@
 # Lead Finder Brasil — Current Autonomous State
 
-Last reconciled: 2026-12-08T00:13Z.
+Last reconciled: 2026-12-08T00:21Z.
+
+## Current checkpoint — R03 claim-window exact CI PASS — 2026-12-08T00:21Z
+
+Commit `10c50fd4814868832802d1b5af3452fe41cc191d` passed exact-SHA CI run `47951596354` (`workflow_dispatch`): integration, PostgreSQL 17 migration preflight, both deployment validation profiles, restore-compose, and PII contracts passed; multiarch was skipped by workflow conditions. The PostgreSQL jobs ran the complete integration chain, including the orphan-reaper and terminalization scripts after migration 0079; PostgreSQL 16/17 integration acceptance is PASS for this claim-window patch. Local evidence also passes: full Vitest 136 files / 1 skipped, 5,170 passed / 8 skipped; focused migration-contract tests 5/5; build, typecheck, lint, and `git diff --check`.
+
+Independent review of the exact `10c50fd` delta returned `DELTA_STATIC_ACCEPTED`: no P0/P1 or SQL/ACL/locking defect found. It retains an explicit operational test-coverage gate: a positive mutating claim under 0079, eligible-claim concurrency, and an actual lock held across the deadline are not proven by deterministic CI; do not inject a test clock into the production RPC or claim operational readiness from these tests. The reviewer also keeps reservation-side temporal authority as a separate open finding. A minor redundant branch remains in the terminalization test and is non-blocking.
+
+This validates only the database claim-window correction, not full scheduler operation. No PR/merge, hosted migration, Render deploy/restart, scheduler/config change, provider call, Gmail call, or commercial send occurred. Branch and migration-lineage reconciliation remains required before promoting 0079; operational readiness remains false.
+
+```text
+R03_VALIDATED_SHA=10c50fd4814868832802d1b5af3452fe41cc191d
+R03_EXACT_CI=47951596354 SUCCESS (exact SHA; PG16/PG17 integration jobs PASS)
+R03_REVIEW=DELTA_STATIC_ACCEPTED; P0=0; P1=0; P2_OPERATIONAL_COVERAGE_OPEN; P3_REDUNDANT_TEST_BRANCH
+R03_POSITIVE_MUTATING_CLAIM=NOT_PROVEN
+R03_ELIGIBLE_CLAIM_CONCURRENCY=NOT_PROVEN
+R03_LOCK_WAIT_ACROSS_DEADLINE=NOT_PROVEN
+R03_RESERVATION_TEMPORAL_AUTHORITY=OPEN_SEPARATE
+R03_RELEASE_READY=false
+PR=NOT OPENED (branch lineage not reconciled)
+HOSTED_MIGRATION=NOT APPLIED
+RENDER_DEPLOY=NOT RUN
+HOSTED_MUTATIONS=NONE
+PROVIDER_CALLS=0
+GMAIL_CALLS=0
+REAL_EMAILS_SENT=0
+```
 
 ## Current checkpoint — R03 exact-CI correction — 2026-12-08T00:13Z
 

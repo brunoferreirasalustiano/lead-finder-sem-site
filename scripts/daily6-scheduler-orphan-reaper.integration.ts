@@ -72,7 +72,6 @@ function requestIdentity(dayIndex: number, slot: Slot, testDay = expiredTestDay)
 async function reserve(sql: Sql, dayIndex: number, slot: Slot, testDay = futureTestDay) {
   const identity = requestIdentity(dayIndex, slot, testDay);
   const day = new Date(testDay + dayIndex * 86_400_000).toISOString().slice(0, 10);
-  const utcHour: Record<Slot, string> = { '09': '12', '13': '16', '16': '19' };
   const nonce = crypto.randomUUID();
   const rows = (await sql<{ reservation_status: string }[]>`
     SELECT reservation_status
@@ -80,7 +79,7 @@ async function reserve(sql: Sql, dayIndex: number, slot: Slot, testDay = futureT
       ${identity},
       ${crypto.randomUUID()}::uuid,
       ${nonce}::uuid,
-      ${new Date(`${day}T${utcHour[slot]}:07:00.000Z`)}::timestamptz
+      (${day}::date + ${`${slot}:07:00`}::time) AT TIME ZONE 'America/Sao_Paulo'
     )
   `) as { reservation_status: string }[];
   return { identity, nonce, status: rows[0]?.reservation_status };
@@ -91,7 +90,6 @@ async function reserveAsServiceRole(dayIndex: number, slot: Slot, testDay = futu
     await transaction.unsafe('SET LOCAL ROLE service_role');
     const identity = requestIdentity(dayIndex, slot, testDay);
     const day = new Date(testDay + dayIndex * 86_400_000).toISOString().slice(0, 10);
-    const utcHour: Record<Slot, string> = { '09': '12', '13': '16', '16': '19' };
     const nonce = crypto.randomUUID();
     const rows = (await transaction<{ reservation_status: string }[]>`
       SELECT reservation_status
@@ -99,7 +97,7 @@ async function reserveAsServiceRole(dayIndex: number, slot: Slot, testDay = futu
         ${identity},
         ${crypto.randomUUID()}::uuid,
         ${nonce}::uuid,
-        ${new Date(`${day}T${utcHour[slot]}:07:00.000Z`)}::timestamptz
+        (${day}::date + ${`${slot}:07:00`}::time) AT TIME ZONE 'America/Sao_Paulo'
       )
     `) as { reservation_status: string }[];
     return { identity, nonce, status: rows[0]?.reservation_status };
@@ -396,7 +394,6 @@ try {
       const fixtureDay = new Date(futureTestDay + fixture.dayIndex * 86_400_000)
         .toISOString()
         .slice(0, 10);
-      const utcHour: Record<Slot, string> = { '09': '12', '13': '16', '16': '19' };
       await transaction`
         INSERT INTO public.daily6_scheduler_dispatches
           (request_identity, correlation_id, dispatch_nonce, scheduled_at, status)
@@ -404,7 +401,8 @@ try {
           ${requestIdentity(fixture.dayIndex, fixture.slot, futureTestDay)},
           ${crypto.randomUUID()}::uuid,
           ${crypto.randomUUID()}::uuid,
-          ${`${fixtureDay}T${utcHour[fixture.slot]}:07:00.000Z`}::timestamptz,
+          (${fixtureDay}::date + ${`${fixture.slot}:07:00`}::time)
+            AT TIME ZONE 'America/Sao_Paulo',
           ${fixture.status}
         )
       `;
@@ -1018,12 +1016,13 @@ try {
       await transaction.unsafe(
         'INSERT INTO public.daily6_scheduler_dispatches ' +
           '(request_identity, correlation_id, dispatch_nonce, scheduled_at, status) ' +
-          "VALUES ($1, $2::uuid, $3::uuid, $4::timestamptz, 'CLAIMED')",
+          "VALUES ($1, $2::uuid, $3::uuid, (($4::date + ($5 || ':07:00')::time) AT TIME ZONE 'America/Sao_Paulo'), 'CLAIMED')",
         [
           legacyInsertIdentity,
           crypto.randomUUID(),
           crypto.randomUUID(),
-          `${new Date(futureTestDay).toISOString().slice(0, 10)}T12:07:00.000Z`,
+          new Date(futureTestDay).toISOString().slice(0, 10),
+          '09',
         ],
       );
       throw new Error('LEGACY_DIRECT_INSERT_UNEXPECTEDLY_ALLOWED');
@@ -1522,6 +1521,74 @@ try {
     $test_helper$;
   `);
   reservationWindowHelperOverridden = true;
+
+  // Keep the disposable reservation-window helper open to exercise the
+  // successful insert, idempotent replay, and global-fence rejection paths.
+  await primary.unsafe(`
+    CREATE OR REPLACE FUNCTION lead_finder_internal.daily6_scheduler_claim_window_open(
+      p_slot text,
+      p_scheduled_at timestamptz,
+      p_now timestamptz
+    )
+    RETURNS boolean
+    LANGUAGE plpgsql
+    VOLATILE
+    SET search_path = pg_catalog
+    AS $test_helper$
+    BEGIN
+      RETURN true;
+    END
+    $test_helper$;
+  `);
+
+  const acceptedReservation = await reserveAsServiceRole(56, '09', futureTestDay);
+  assert.equal(acceptedReservation.status, 'CLAIMED');
+  assert.equal(await rowCountForIdentity(acceptedReservation.identity), 1);
+  assert.deepEqual(await statusFor(acceptedReservation.nonce), {
+    status: 'CLAIMED',
+    error_class: null,
+  });
+  assert.equal(await activeFenceCount(), 1);
+
+  const acceptedReservationReplay = await reserveAsServiceRole(56, '09', futureTestDay);
+  assert.equal(acceptedReservationReplay.status, 'IDENTITY_ALREADY_EXISTS');
+  assert.equal(await rowCountForIdentity(acceptedReservation.identity), 1);
+  assert.equal(await activeFenceCount(), 1);
+
+  const busyFenceIdentity = requestIdentity(54, '13', futureTestDay);
+  const busyFenceResult = await reserveAsServiceRole(54, '13', futureTestDay);
+  assert.equal(busyFenceResult.status, 'GLOBAL_EXECUTION_FENCE_BUSY');
+  assert.equal(await rowCountForIdentity(busyFenceIdentity), 1);
+  assert.deepEqual(await statusFor(busyFenceResult.nonce), {
+    status: 'DISPATCH_REJECTED',
+    error_class: 'GLOBAL_EXECUTION_FENCE_BUSY',
+  });
+  assert.equal(await rowCountForIdentity(acceptedReservation.identity), 1);
+  assert.equal(await activeFenceCount(), 1, 'busy reservation must preserve the original active fence');
+  await primary`TRUNCATE TABLE public.daily6_scheduler_dispatches`;
+
+  // Switch back to the alternating helper: true before the write, false after
+  // it. This proves the statement rolls back if the window closes mid-write.
+  await primary.unsafe(`
+    CREATE OR REPLACE FUNCTION lead_finder_internal.daily6_scheduler_claim_window_open(
+      p_slot text,
+      p_scheduled_at timestamptz,
+      p_now timestamptz
+    )
+    RETURNS boolean
+    LANGUAGE plpgsql
+    VOLATILE
+    SET search_path = pg_catalog
+    AS $test_helper$
+    DECLARE invocation bigint;
+    BEGIN
+      invocation := pg_catalog.nextval(
+        'public.${reservationWindowTestSequence}'::pg_catalog.regclass
+      );
+      RETURN invocation % 2 = 1;
+    END
+    $test_helper$;
+  `);
 
   const postInsertRollbackIdentity = requestIdentity(56, '09', futureTestDay);
   await assert.rejects(

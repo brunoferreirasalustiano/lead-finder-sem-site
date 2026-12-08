@@ -9,6 +9,10 @@ const integration = await readFile(
   new URL('../../../scripts/daily6-scheduler-orphan-reaper.integration.ts', import.meta.url),
   'utf8',
 );
+const terminalizationIntegration = await readFile(
+  new URL('../../../scripts/daily6-scheduler-terminalization.integration.ts', import.meta.url),
+  'utf8',
+);
 const claimFunction = migration.slice(
   migration.indexOf(
     'CREATE OR REPLACE FUNCTION lead_finder_internal.claim_daily6_scheduler_dispatch(',
@@ -33,6 +37,10 @@ describe('Daily-6 scheduler claim lower-bound migration', () => {
     expect(windowFunction).toContain('LANGUAGE sql');
     expect(windowFunction).toContain('STABLE');
     expect(windowFunction).toContain('p_now >= p_scheduled_at');
+    expect(windowFunction).toContain('p_now < (');
+    expect(windowFunction).toContain("WHEN '09' THEN TIME '13:00:01'");
+    expect(windowFunction).toContain("WHEN '13' THEN TIME '15:00:01'");
+    expect(windowFunction).toContain("WHEN '16' THEN TIME '20:00:01'");
     expect(windowFunction).toContain("p_slot IN ('09', '13', '16')");
     expect(windowFunction).toContain("'HH24:MI'");
     expect(windowFunction).toContain('COALESCE(');
@@ -44,6 +52,11 @@ describe('Daily-6 scheduler claim lower-bound migration', () => {
   it('makes the mutating claim use the database clock and preserve the existing schedule identity checks', () => {
     expect(claimFunction).toContain('lead_finder_internal.daily6_scheduler_claim_window_open(');
     expect(claimFunction).toContain('clock_timestamp()');
+    expect(claimFunction).toContain('FOR UPDATE');
+    const claimWithoutComments = claimFunction.replace(/--[^\r\n]*/gu, '');
+    expect(claimWithoutComments.indexOf('FOR UPDATE')).toBeLessThan(
+      claimWithoutComments.indexOf('clock_timestamp()'),
+    );
     expect(claimFunction).toContain("dispatch.status IN ('CLAIMED', 'DISPATCH_ACCEPTED')");
     expect(claimFunction).toContain(
       "split_part(dispatch.request_identity, '|', 2) IN ('09', '13', '16')",
@@ -74,5 +87,13 @@ describe('Daily-6 scheduler claim lower-bound migration', () => {
     expect(integration).toContain('atExclusiveDeadline');
     expect(integration).toContain('wrongMinuteScheduledAt');
     expect(integration).toContain('EARLY_WORKFLOW_CLAIM_REJECTED');
+  });
+
+  it('keeps terminalization integration on the latest claim contract', () => {
+    expect(terminalizationIntegration).toContain('claimWindowMigration');
+    expect(terminalizationIntegration).toContain('await primary.unsafe(claimWindowMigration)');
+    expect(terminalizationIntegration).toContain("const retainedClaimNonce = await insertClaimed('16')");
+    expect(terminalizationIntegration).toContain('assert.equal(claimResult[0]?.claimed, false)');
+    expect(terminalizationIntegration).not.toContain('assert.equal(retainedClaim[0]?.claimed, true)');
   });
 });

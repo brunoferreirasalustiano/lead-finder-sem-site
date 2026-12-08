@@ -112,7 +112,22 @@ SET search_path = pg_catalog
 AS $$
 DECLARE
   updated_count integer;
+  locked_request_identity text;
 BEGIN
+  -- Acquire the row lock before evaluating clock_timestamp(). A request may
+  -- wait here; the window check below therefore observes time after that wait.
+  SELECT dispatch.request_identity
+    INTO locked_request_identity
+    FROM public.daily6_scheduler_dispatches AS dispatch
+   WHERE dispatch.request_identity = p_request_identity
+     AND dispatch.dispatch_nonce = p_dispatch_nonce
+     AND dispatch.status IN ('CLAIMED', 'DISPATCH_ACCEPTED')
+   FOR UPDATE;
+
+  IF NOT FOUND THEN
+    RETURN false;
+  END IF;
+
   UPDATE public.daily6_scheduler_dispatches AS dispatch
      SET status = 'WORKFLOW_CLAIMED'
    WHERE dispatch.request_identity = p_request_identity

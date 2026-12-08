@@ -1,10 +1,31 @@
 # Lead Finder Brasil — Current Autonomous State
 
-Last reconciled: 2026-12-07T23:54Z.
+Last reconciled: 2026-12-08T00:13Z.
 
-## Current checkpoint — A1 validated; R03 claim-window hardening — 2026-12-07T23:54Z
+## Current checkpoint — R03 exact-CI correction — 2026-12-08T00:13Z
 
-The A1 owner-bound transition guard passed exact-SHA CI on PostgreSQL 16 and 17. Independent static review found no new P1/P2 issue in that follow-up; the original `42501` cause remains unproven because the failing run omitted the server message. R03 was then confirmed in the current claim RPC: it enforced only the upper time bound, allowing a future scheduled dispatch to be claimed early if invoked directly. A separate additive migration 0079 now applies a database-side lower bound while retaining the existing slot deadlines. The code and tests are local and uncommitted; full local unit/coverage, build, lint, typecheck and audit pass, but the PostgreSQL integration requires CI because this workspace has no Docker or `DATABASE_URL`. No hosted migration/deploy or commercial send has occurred.
+The first exact CI for R03, run `47949599200` on `f3502d38eef2a64916afc0a2bd24d5961ef12f07`, **failed** in both the PostgreSQL 17 migration preflight and integration job. The concrete failure was the terminalization integration expecting a future-dated dispatch claim to return true (`scripts/daily6-scheduler-terminalization.integration.ts:188`); migration 0079 correctly returned false. The follow-up local patch applies 0079 after the legacy migration replay, treats the future claim as rejected, and seeds a `WORKFLOW_CLAIMED` fixture only for testing generic finalization behavior. The claim RPC now locks the dispatch row before evaluating `clock_timestamp()`, so lock wait time cannot make an earlier timestamp check stale. Static assertions now pin the exact exclusive deadlines and lock-before-clock ordering.
+
+Follow-up local evidence: full Vitest 136 files PASS / 1 skipped, 5,170 passed / 8 skipped; focused migration contract test 4/4 PASS before the added terminalization assertion (rerun required); build, typecheck, lint, and `git diff --check` pass. No local PostgreSQL server or disposable `DATABASE_URL` is available, so the adjusted PostgreSQL 16/17 integration remains pending a new exact-SHA CI run. Independent review also identified reservation-side temporal validation as a separate residual; this patch only prevents early execution claims and does not claim to close reservation authority. No hosted migration, Render deploy/restart, scheduler/config change, provider call, Gmail call, or commercial send occurred. A1 remains containment-only; R03 is not release-ready.
+
+```text
+R03_PREVIOUS_HEAD=f3502d38eef2a64916afc0a2bd24d5961ef12f07
+R03_PREVIOUS_CI=47949599200 FAILURE (PG17 preflight + integration; future-dated claim expected true at terminalization line 188)
+R03_FOLLOWUP=LOCAL_UNCOMMITTED
+R03_LOCK_ORDER=ROW_LOCK_BEFORE_DATABASE_CLOCK_CHECK
+R03_TERMINALIZATION_TEST=APPLIES_0079_TWICE; FUTURE_CLAIM_REJECTED; FINALIZATION_FIXTURE_ALREADY_CLAIMED
+R03_RESERVATION_TEMPORAL_AUTHORITY=OPEN_SEPARATE_REVIEW
+R03_POSTGRES16_17_CI=NOT RUN FOR FOLLOW-UP
+R03_RELEASE_READY=false
+HOSTED_MUTATIONS=NONE
+PROVIDER_CALLS=0
+GMAIL_CALLS=0
+REAL_EMAILS_SENT=0
+```
+
+## Prior checkpoint — A1 validated; initial R03 claim-window hardening — 2026-12-07T23:54Z
+
+The A1 owner-bound transition guard passed exact-SHA CI on PostgreSQL 16 and 17. Independent static review found no new P1/P2 issue in that follow-up; the original `42501` cause remains unproven because the failing run omitted the server message. R03 was then confirmed in the current claim RPC: it enforced only the upper time bound, allowing a future scheduled dispatch to be claimed early if invoked directly. A separate additive migration 0079 now applies a database-side lower bound while retaining the existing slot deadlines. At this checkpoint, the initial R03 code was uncommitted and exact CI had not yet run. Full local unit/coverage, build, lint, typecheck and audit had passed; no hosted migration/deploy or commercial send occurred.
 
 ```text
 A1_BRANCH=codex/daily6-accepted-reaper-20261207

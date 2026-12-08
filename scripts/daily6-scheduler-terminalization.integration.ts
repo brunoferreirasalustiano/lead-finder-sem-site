@@ -35,6 +35,10 @@ const globalFenceMigration = await readFile(
   new URL('../database/migrations/0078_daily6_global_execution_fence.sql', import.meta.url),
   'utf8',
 );
+const claimWindowMigration = await readFile(
+  new URL('../database/migrations/0079_daily6_claim_lower_time_bound.sql', import.meta.url),
+  'utf8',
+);
 const primary = postgres(databaseUrl, { max: 1 });
 const secondary = postgres(databaseUrl, { max: 1 });
 const dayOffset = Number.parseInt(crypto.randomUUID().slice(0, 8), 16) % 10_000;
@@ -56,6 +60,19 @@ async function insertAccepted(slot: '09' | '13' | '16') {
       (${identity(slot)}, ${crypto.randomUUID()}::uuid, ${dispatchNonce}::uuid,
        ${`${testDay}T${scheduledHour[slot]}:07:00.000Z`}::timestamptz,
        'DISPATCH_ACCEPTED', 204)
+  `;
+  return dispatchNonce;
+}
+
+async function insertClaimed(slot: '09' | '13' | '16') {
+  const dispatchNonce = crypto.randomUUID();
+  await primary`
+    INSERT INTO public.daily6_scheduler_dispatches
+      (request_identity, correlation_id, dispatch_nonce, scheduled_at, status, github_http_status)
+    VALUES
+      (${identity(slot)}, ${crypto.randomUUID()}::uuid, ${dispatchNonce}::uuid,
+       ${`${testDay}T${scheduledHour[slot]}:07:00.000Z`}::timestamptz,
+       'WORKFLOW_CLAIMED', 204)
   `;
   return dispatchNonce;
 }
@@ -107,6 +124,8 @@ try {
   // never leave the database with the older, unsafe transition guard.
   await primary.unsafe(globalFenceMigration);
   await primary.unsafe(globalFenceMigration);
+  await primary.unsafe(claimWindowMigration);
+  await primary.unsafe(claimWindowMigration);
 
   for (const incident of incidentDispatches) {
     assert.equal(await statusFor(incident.nonce), 'WORKFLOW_FAILED');
@@ -177,16 +196,13 @@ try {
     assert.equal(await statusFor(concurrentNonce), 'WORKFLOW_FAILED');
   }
 
-  const retainedClaimNonce = claimResult[0]?.claimed ? concurrentNonce : await insertAccepted('16');
-  if (!claimResult[0]?.claimed) {
-    const retainedClaim = await primary<{ claimed: boolean }[]>`
-      SELECT lead_finder_internal.claim_daily6_scheduler_dispatch(
-        ${identity('16')},
-        ${retainedClaimNonce}::uuid
-      ) AS claimed
-    `;
-    assert.equal(retainedClaim[0]?.claimed, true);
-  }
+  // These fixtures use a future test date. Under the latest temporal
+  // contract, a positive mutating claim is only possible during a real slot;
+  // use a claimed-state fixture to keep this test focused on finalization.
+  assert.equal(claimResult[0]?.claimed, false);
+  assert.equal(finalizeResult[0]?.finalized, true);
+  assert.equal(await statusFor(concurrentNonce), 'WORKFLOW_FAILED');
+  const retainedClaimNonce = await insertClaimed('16');
   const genericSuccess = await primary<{ finalized: boolean }[]>`
     SELECT lead_finder_internal.finalize_daily6_scheduler_dispatch(
       ${retainedClaimNonce}::uuid,

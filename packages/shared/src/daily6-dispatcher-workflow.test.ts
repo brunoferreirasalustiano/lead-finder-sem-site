@@ -506,6 +506,81 @@ describe('native Daily-6 scheduler authorization gate', () => {
     expect(discoveryPreflight).not.toContain('--fail-with-body');
     expect(discoveryPreflight).not.toContain('cat "$response_file"');
   });
+
+  it('requires the versioned A2 contract and admits the nonce before collection', () => {
+    const runtimeStart = workflow.indexOf('- name: Verify loaded Daily-6 runtime contract');
+    const discoveryPreflightStart = workflow.indexOf(
+      '- name: Verify dedicated discovery authentication',
+    );
+    const claimStart = workflow.indexOf('- name: Claim one Supabase scheduler dispatch');
+    const beginStart = workflow.indexOf('- name: Begin Daily-6 execution before discovery');
+    const collectStart = workflow.indexOf('- name: Enqueue one bounded Daily-6 discovery job');
+    const workerStart = workflow.indexOf('- name: Run one bounded discovery and enrichment worker');
+    const runSlotStart = workflow.indexOf('- name: Run one authenticated native Daily-6 slot');
+    const abortStart = workflow.indexOf(
+      '- name: Abort only a database-proven pre-collection execution after failure',
+    );
+    const finalizerStart = workflow.indexOf('- name: Finalize Supabase scheduler dispatch');
+    const runtimePreflight = workflow.slice(runtimeStart, discoveryPreflightStart);
+    const begin = workflow.slice(beginStart, collectStart);
+    const runSlot = workflow.slice(runSlotStart, abortStart);
+    const abort = workflow.slice(abortStart, finalizerStart);
+
+    expect(runtimeStart).toBeGreaterThanOrEqual(0);
+    expect(claimStart).toBeGreaterThan(runtimeStart);
+    expect(beginStart).toBeGreaterThan(claimStart);
+    expect(collectStart).toBeGreaterThan(beginStart);
+    expect(workerStart).toBeGreaterThan(collectStart);
+    expect(runSlotStart).toBeGreaterThan(workerStart);
+    expect(abortStart).toBeGreaterThan(runSlotStart);
+    expect(finalizerStart).toBeGreaterThan(abortStart);
+
+    expect(runtimePreflight).toContain('requiredExecutionContract=daily6-execution-authority-v1');
+    expect(runtimePreflight).toContain(
+      '.executionContractVersion == "daily6-execution-authority-v1"',
+    );
+    expect(runtimePreflight).toContain(
+      'DAILY6_RUNTIME_PREFLIGHT_FAILURE_CLASS=EXECUTION_CONTRACT_NOT_READY',
+    );
+
+    expect(begin).toContain('/internal/daily6/begin-execution');
+    expect(begin).toContain("if: github.event_name == 'workflow_dispatch'");
+    expect(begin).toContain('DISPATCH_NONCE: ${{ steps.slot.outputs.dispatch_nonce }}');
+    expect(begin).toContain('REQUEST_IDENTITY: ${{ steps.discovery.outputs.request_identity }}');
+    expect(begin).toContain(
+      '{dispatchNonce: $dispatchNonce, requestIdentity: $requestIdentity, expectedOperationalSha: $expectedOperationalSha}',
+    );
+    expect(begin).toContain('.admitted == true');
+    expect(begin).toContain('DAILY6_EXECUTION_BEGIN_FAILURE_CLASS=NETWORK_OR_TIMEOUT');
+    expect(begin).toContain('DAILY6_EXECUTION_BEGIN_FAILURE_CLASS=$response_class');
+    expect(begin).toContain('elif .code == "DAILY6_EXECUTION_BEGIN_DENIED" then "ADMISSION_DENIED"');
+    expect(begin).toContain("echo 'request_attempted=true' >> \"$GITHUB_OUTPUT\"");
+    expect(begin.indexOf("echo 'request_attempted=true'")).toBeLessThan(begin.indexOf('if ! curl'));
+    expect(begin).not.toContain('error_summary="$(jq -c');
+    expect(begin.match(/curl /g)).toHaveLength(1);
+    expect(begin).not.toContain('--retry');
+    expect(begin).not.toContain('--fail-with-body');
+    expect(begin).not.toContain('cat "$response_file"');
+
+    expect(runSlot).toContain('--arg dispatchNonce "$DISPATCH_NONCE"');
+    expect(runSlot).toContain('dispatchNonce: $dispatchNonce');
+    expect(runSlot).toContain('/internal/daily6/run-slot');
+
+    expect(abort).toContain('if: always()');
+    expect(abort).toContain("steps.begin_execution.outputs.request_attempted == 'true'");
+    expect(abort).toContain("steps.enqueue_collection.outcome != 'success'");
+    expect(abort).toContain("job.status != 'success'");
+    expect(abort).toContain('/internal/daily6/abort-before-collection');
+    expect(abort).toContain('.aborted == true');
+    expect(abort).toContain('DAILY6_PRECOLLECTION_ABORT_FAILURE_CLASS=NETWORK_OR_TIMEOUT');
+    expect(abort).toContain('DAILY6_PRECOLLECTION_ABORT_FAILURE_CLASS=$response_class');
+    expect(abort).toContain('elif .code == "DAILY6_PRECOLLECTION_ABORT_DENIED" then "SIDE_EFFECTS_NOT_EXCLUDED"');
+    expect(abort).not.toContain('error_summary="$(jq -c');
+    expect(abort.match(/curl /g)).toHaveLength(1);
+    expect(abort).not.toContain('--retry');
+    expect(abort).not.toContain('--fail-with-body');
+    expect(abort).not.toContain('cat "$response_file"');
+  });
 });
 
 describe('Daily-6 hosted runtime preflight workflow', () => {

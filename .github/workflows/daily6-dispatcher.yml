@@ -243,28 +243,33 @@ jobs:
             exit 1
           fi
           http_status="$(<"$status_file")"
-          error_class="$(jq -r '
-            if .errorClass == "INVALID_REQUEST"
-              or .errorClass == "MISSING_CONFIG"
-              or .errorClass == "OPERATIONAL_SHA_MISMATCH"
-              or .errorClass == "DISCOVERY_AUTH_NOT_READY"
-              or .errorClass == "DISCOVERY_AUTH_EXPIRED"
-              or .errorClass == "EXECUTION_CONTRACT_NOT_READY"
-              or .errorClass == "RUNTIME_NOT_READY"
-            then .errorClass
-            else "INVALID_RESPONSE"
+          error_class="$(jq -s -r '
+            if length != 1 or (.[0] | type) != "object" then "INVALID_RESPONSE"
+            else .[0] as $response |
+              if $response.errorClass == "INVALID_REQUEST"
+                or $response.errorClass == "MISSING_CONFIG"
+                or $response.errorClass == "OPERATIONAL_SHA_MISMATCH"
+                or $response.errorClass == "DISCOVERY_AUTH_NOT_READY"
+                or $response.errorClass == "DISCOVERY_AUTH_EXPIRED"
+                or $response.errorClass == "EXECUTION_CONTRACT_NOT_READY"
+                or $response.errorClass == "RUNTIME_NOT_READY"
+              then $response.errorClass
+              else "INVALID_RESPONSE"
+              end
             end' "$response_file" 2>/dev/null || printf '%s' 'INVALID_RESPONSE')"
           if [ "$http_status" != '200' ]; then
             echo "DAILY6_RUNTIME_PREFLIGHT_HTTP_STATUS=$http_status" >&2
             echo "DAILY6_RUNTIME_PREFLIGHT_ERROR_CLASS=$error_class" >&2
             exit 1
           fi
-          if ! jq -e \
-            '.runtimeConfigured == true
-             and .operationalShaMatch == true
-             and .daily6RuntimeReady == true
-             and .executionContractVersion == "daily6-execution-authority-v1"
-             and (keys | sort) == ["daily6RuntimeReady", "executionContractVersion", "operationalShaMatch", "runtimeConfigured"]' \
+          if ! jq -s -e \
+            'length == 1
+             and (.[0] | type == "object"
+               and .runtimeConfigured == true
+               and .operationalShaMatch == true
+               and .daily6RuntimeReady == true
+               and .executionContractVersion == "daily6-execution-authority-v1"
+               and (keys | sort) == ["daily6RuntimeReady", "executionContractVersion", "operationalShaMatch", "runtimeConfigured"])' \
             "$response_file" >/dev/null; then
             echo 'DAILY6_RUNTIME_PREFLIGHT_FAILURE_CLASS=EXECUTION_CONTRACT_NOT_READY' >&2
             exit 1
@@ -473,6 +478,7 @@ jobs:
           DISPATCH_NONCE: ${{ steps.slot.outputs.dispatch_nonce }}
           REQUEST_IDENTITY: ${{ steps.discovery.outputs.request_identity }}
           EXPECTED_SHA: ${{ steps.slot.outputs.sha }}
+          HML_DAILY6_TOKEN: ${{ secrets.HML_DAILY6_TOKEN }}
         run: |
           set -Eeuo pipefail
           test -n "$HML_API_URL"
@@ -502,15 +508,22 @@ jobs:
             exit 1
           fi
           http_status="$(<"$status_file")"
-          if [ "$http_status" != '200' ] || ! jq -e '.admitted == true and (keys | sort) == ["admitted"]' "$response_file" >/dev/null 2>&1; then
-            response_class="$(jq -r '
-              if type != "object" then "INVALID_JSON"
-              elif .code == "DAILY6_EXECUTION_BEGIN_DENIED" then "ADMISSION_DENIED"
-              elif .code == "DAILY6_EXECUTION_ADMISSION_FAILED" then "DATABASE_OR_RUNTIME_ERROR"
-              elif .code == "DAILY6_DISABLED" then "FEATURE_DISABLED"
-              elif .code == "DAILY6_CONTRACT_INVALID" then "CONTRACT_INVALID"
-              elif .code == "FORBIDDEN" then "AUTHORIZATION_DENIED"
-              else "UNEXPECTED_RESPONSE"
+          if [ "$http_status" != '200' ] || ! jq -s -e '
+            length == 1
+            and (.[0] | type == "object"
+              and .admitted == true
+              and (keys | sort) == ["admitted"])
+          ' "$response_file" >/dev/null 2>&1; then
+            response_class="$(jq -s -r '
+              if length != 1 or (.[0] | type) != "object" then "INVALID_JSON"
+              else .[0] as $response |
+                if $response.code == "DAILY6_EXECUTION_BEGIN_DENIED" then "ADMISSION_DENIED"
+                elif $response.code == "DAILY6_EXECUTION_ADMISSION_FAILED" then "DATABASE_OR_RUNTIME_ERROR"
+                elif $response.code == "DAILY6_DISABLED" then "FEATURE_DISABLED"
+                elif $response.code == "DAILY6_CONTRACT_INVALID" then "CONTRACT_INVALID"
+                elif $response.code == "FORBIDDEN" then "AUTHORIZATION_DENIED"
+                else "UNEXPECTED_RESPONSE"
+                end
               end' "$response_file" 2>/dev/null || printf '%s' 'INVALID_JSON')"
             echo "DAILY6_EXECUTION_BEGIN_HTTP_STATUS=$http_status" >&2
             echo "DAILY6_EXECUTION_BEGIN_FAILURE_CLASS=$response_class" >&2
@@ -713,6 +726,7 @@ jobs:
           DISPATCH_NONCE: ${{ steps.slot.outputs.dispatch_nonce }}
           REQUEST_IDENTITY: ${{ steps.discovery.outputs.request_identity }}
           EXPECTED_SHA: ${{ steps.slot.outputs.sha }}
+          HML_DAILY6_TOKEN: ${{ secrets.HML_DAILY6_TOKEN }}
         run: |
           set -Eeuo pipefail
           test -n "$HML_API_URL"
@@ -741,15 +755,22 @@ jobs:
             exit 1
           fi
           http_status="$(<"$status_file")"
-          if [ "$http_status" != '200' ] || ! jq -e '.aborted == true and (keys | sort) == ["aborted"]' "$response_file" >/dev/null 2>&1; then
-            response_class="$(jq -r '
-              if type != "object" then "INVALID_JSON"
-              elif .code == "DAILY6_PRECOLLECTION_ABORT_DENIED" then "SIDE_EFFECTS_NOT_EXCLUDED"
-              elif .code == "DAILY6_PRECOLLECTION_ABORT_FAILED" then "DATABASE_OR_RUNTIME_ERROR"
-              elif .code == "DAILY6_DISABLED" then "FEATURE_DISABLED"
-              elif .code == "DAILY6_CONTRACT_INVALID" then "CONTRACT_INVALID"
-              elif .code == "FORBIDDEN" then "AUTHORIZATION_DENIED"
-              else "UNEXPECTED_RESPONSE"
+          if [ "$http_status" != '200' ] || ! jq -s -e '
+            length == 1
+            and (.[0] | type == "object"
+              and .aborted == true
+              and (keys | sort) == ["aborted"])
+          ' "$response_file" >/dev/null 2>&1; then
+            response_class="$(jq -s -r '
+              if length != 1 or (.[0] | type) != "object" then "INVALID_JSON"
+              else .[0] as $response |
+                if $response.code == "DAILY6_PRECOLLECTION_ABORT_DENIED" then "SIDE_EFFECTS_NOT_EXCLUDED"
+                elif $response.code == "DAILY6_PRECOLLECTION_ABORT_FAILED" then "DATABASE_OR_RUNTIME_ERROR"
+                elif $response.code == "DAILY6_DISABLED" then "FEATURE_DISABLED"
+                elif $response.code == "DAILY6_CONTRACT_INVALID" then "CONTRACT_INVALID"
+                elif $response.code == "FORBIDDEN" then "AUTHORIZATION_DENIED"
+                else "UNEXPECTED_RESPONSE"
+                end
               end' "$response_file" 2>/dev/null || printf '%s' 'INVALID_JSON')"
             echo "DAILY6_PRECOLLECTION_ABORT_HTTP_STATUS=$http_status" >&2
             echo "DAILY6_PRECOLLECTION_ABORT_FAILURE_CLASS=$response_class" >&2

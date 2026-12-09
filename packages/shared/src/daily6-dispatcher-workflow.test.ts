@@ -489,9 +489,9 @@ describe('native Daily-6 scheduler authorization gate', () => {
     expect(preflight).not.toContain('/internal/daily6/run-slot');
     expect(preflight).not.toContain('--fail-with-body');
     expect(preflight).not.toContain('cat "$response_file"');
-    expect(preflight).toContain('or .errorClass == "RUNTIME_NOT_READY"');
-    expect(preflight).toContain('or .errorClass == "DISCOVERY_AUTH_NOT_READY"');
-    expect(preflight).toContain('or .errorClass == "DISCOVERY_AUTH_EXPIRED"');
+    expect(preflight).toContain('or $response.errorClass == "RUNTIME_NOT_READY"');
+    expect(preflight).toContain('or $response.errorClass == "DISCOVERY_AUTH_NOT_READY"');
+    expect(preflight).toContain('or $response.errorClass == "DISCOVERY_AUTH_EXPIRED"');
     expect(preflight).toContain('else "INVALID_RESPONSE"');
 
     expect(discoveryPreflight).toContain('/internal/discovery/preflight');
@@ -541,22 +541,27 @@ describe('native Daily-6 scheduler authorization gate', () => {
     expect(runtimePreflight).toContain(
       '.executionContractVersion == "daily6-execution-authority-v1"',
     );
+    expect(runtimePreflight).toContain('length == 1');
+    expect(runtimePreflight).toContain('jq -s -e');
     expect(runtimePreflight).toContain(
       'DAILY6_RUNTIME_PREFLIGHT_FAILURE_CLASS=EXECUTION_CONTRACT_NOT_READY',
     );
 
     expect(begin).toContain('/internal/daily6/begin-execution');
     expect(begin).toContain("if: github.event_name == 'workflow_dispatch'");
+    expect(begin).toContain('HML_DAILY6_TOKEN: ${{ secrets.HML_DAILY6_TOKEN }}');
     expect(begin).toContain('DISPATCH_NONCE: ${{ steps.slot.outputs.dispatch_nonce }}');
     expect(begin).toContain('REQUEST_IDENTITY: ${{ steps.discovery.outputs.request_identity }}');
     expect(begin).toContain(
       '{dispatchNonce: $dispatchNonce, requestIdentity: $requestIdentity, expectedOperationalSha: $expectedOperationalSha}',
     );
     expect(begin).toContain('.admitted == true');
+    expect(begin).toContain('jq -s -e');
+    expect(begin).toContain('length == 1');
     expect(begin).toContain('DAILY6_EXECUTION_BEGIN_FAILURE_CLASS=NETWORK_OR_TIMEOUT');
     expect(begin).toContain('DAILY6_EXECUTION_BEGIN_FAILURE_CLASS=$response_class');
     expect(begin).toContain(
-      'elif .code == "DAILY6_EXECUTION_BEGIN_DENIED" then "ADMISSION_DENIED"',
+      'if $response.code == "DAILY6_EXECUTION_BEGIN_DENIED" then "ADMISSION_DENIED"',
     );
     expect(begin).toContain('echo \'request_attempted=true\' >> "$GITHUB_OUTPUT"');
     expect(begin.indexOf("echo 'request_attempted=true'")).toBeLessThan(begin.indexOf('if ! curl'));
@@ -575,11 +580,14 @@ describe('native Daily-6 scheduler authorization gate', () => {
     expect(abort).toContain("steps.enqueue_collection.outcome != 'success'");
     expect(abort).toContain("job.status != 'success'");
     expect(abort).toContain('/internal/daily6/abort-before-collection');
+    expect(abort).toContain('HML_DAILY6_TOKEN: ${{ secrets.HML_DAILY6_TOKEN }}');
     expect(abort).toContain('.aborted == true');
+    expect(abort).toContain('jq -s -e');
+    expect(abort).toContain('length == 1');
     expect(abort).toContain('DAILY6_PRECOLLECTION_ABORT_FAILURE_CLASS=NETWORK_OR_TIMEOUT');
     expect(abort).toContain('DAILY6_PRECOLLECTION_ABORT_FAILURE_CLASS=$response_class');
     expect(abort).toContain(
-      'elif .code == "DAILY6_PRECOLLECTION_ABORT_DENIED" then "SIDE_EFFECTS_NOT_EXCLUDED"',
+      'if $response.code == "DAILY6_PRECOLLECTION_ABORT_DENIED" then "SIDE_EFFECTS_NOT_EXCLUDED"',
     );
     expect(abort).not.toContain('error_summary="$(jq -c');
     expect(abort.match(/curl /g)).toHaveLength(1);

@@ -27,11 +27,133 @@ const step = (name: string): string => {
 describe('discovery diagnostic workflow contract', () => {
   it('limits secret-bearing dispatches to main and the first workflow attempt', () => {
     expect(workflow).toContain(
-      "if: ${{ github.ref == 'refs/heads/main' && github.run_attempt == 1 && github.actor == 'brunoferreirasalustiano' }}",
+      "if: ${{ github.ref == 'refs/heads/main' && github.run_attempt == 1 && github.actor == 'brunoferreirasalustiano' && inputs.confirm_stateful_diagnostic == true }}",
     );
     expect(workflow).toContain('test "$GITHUB_REF" = \'refs/heads/main\'');
     expect(workflow).toContain('test "${GITHUB_RUN_ATTEMPT:-1}" = \'1\'');
     expect(workflow).toContain('test "$GITHUB_ACTOR" = \'brunoferreirasalustiano\'');
+  });
+
+  it('requires explicit stateful confirmation and defaults to no provider or DB work', () => {
+    const inputStart = workflow.indexOf('      confirm_stateful_diagnostic:');
+    const jobGuard = workflow.slice(workflow.indexOf('  diagnostic:'));
+    const jobStart = jobGuard.indexOf('\n    steps:');
+    const jobBeforeSteps = jobGuard.slice(0, jobStart);
+
+    expect(inputStart).toBeGreaterThanOrEqual(0);
+    expect(workflow.slice(inputStart, workflow.indexOf('\n      category:', inputStart))).toContain(
+      'default: false',
+    );
+    expect(workflow.slice(inputStart, workflow.indexOf('\n      category:', inputStart))).toContain(
+      'type: boolean',
+    );
+    expect(jobBeforeSteps).toContain('inputs.confirm_stateful_diagnostic == true');
+    expect(jobBeforeSteps).not.toContain('secrets.');
+  });
+
+  it('requires the checked-in operational SHA before checkout or credentials', async () => {
+    const guardName = 'Validate HML SHA against checked-in operational pin';
+    const guard = step(guardName);
+    const guardStart = workflow.indexOf(`- name: ${guardName}`);
+    const stepsStart = workflow.indexOf('\n    steps:\n');
+    const stepsBody = workflow.slice(stepsStart);
+    const firstStepMatch = /\n[ ]{6}- (?:name|uses|run):/u.exec(stepsBody);
+    const firstStep =
+      firstStepMatch === null
+        ? -1
+        : stepsStart + firstStepMatch.index + '\n      '.length;
+    const targetGuard = workflow.indexOf(
+      '- name: Validate trusted dispatch ref and HML targets before any credentialed call',
+    );
+    const checkout = workflow.indexOf('- name: Checkout exact deployed SHA');
+    const firstSecret = workflow.indexOf('${{ secrets.');
+    const firstCurl = workflow.indexOf('curl ');
+    const firstDatabaseCall = workflow.indexOf('bounded-readonly-psql.sh');
+    const firstProviderCredential = workflow.indexOf(
+      'TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}',
+    );
+    const firstCollection = workflow.indexOf('-X POST "$HML_API_URL/collect"');
+    const dispatcher = (
+      await readFile(
+        new URL('../../../.github/workflows/daily6-dispatcher.yml', import.meta.url),
+        'utf8',
+      )
+    ).replace(/\r\n/gu, '\n');
+    const operationalPin = dispatcher.match(/^[ ]{2}EXPECTED_OPERATIONAL_SHA: ([0-9a-f]{40})$/mu)?.[1];
+    const approvedPin = guard.match(/APPROVED_HML_SHA: '([0-9a-f]{40})'/u)?.[1];
+    const operationalPinDefinitions = [
+      ...dispatcher.matchAll(/^[ ]{2}EXPECTED_OPERATIONAL_SHA: [0-9a-f]{40}$/gmu),
+    ];
+    const jobsStart = workflow.indexOf('\njobs:\n');
+    const jobBlock = workflow.slice(jobsStart);
+    const jobNames = [...jobBlock.matchAll(/^[ ]{2}([a-zA-Z0-9_-]+):$/gmu)].map((match) => match[1]);
+    const scriptMarker = "node --input-type=module <<'APPROVED_HML_SHA_GUARD'";
+    const scriptStartMarker = workflow.indexOf(scriptMarker);
+    const scriptEndMarker = workflow.indexOf('\n          APPROVED_HML_SHA_GUARD', scriptStartMarker);
+
+    expect(guardStart).toBeGreaterThanOrEqual(0);
+    expect(stepsStart).toBeGreaterThanOrEqual(0);
+    expect(firstStep).toBe(guardStart);
+    expect(targetGuard).toBeGreaterThan(guardStart);
+    expect(checkout).toBeGreaterThan(targetGuard);
+    expect(firstSecret).toBeGreaterThan(guardStart);
+    expect(firstSecret).toBeGreaterThan(targetGuard);
+    expect(firstCurl).toBeGreaterThan(guardStart);
+    expect(firstDatabaseCall).toBeGreaterThan(guardStart);
+    expect(firstProviderCredential).toBeGreaterThan(guardStart);
+    expect(firstCollection).toBeGreaterThan(guardStart);
+    expect(jobsStart).toBeGreaterThanOrEqual(0);
+    expect(operationalPinDefinitions).toHaveLength(1);
+    expect(jobNames).toEqual(['diagnostic']);
+    expect(approvedPin).toBe(operationalPin);
+    expect(guard).toContain('REQUESTED_HML_SHA: ${{ inputs.expected_sha }}');
+    expect(guard).not.toContain('secrets.');
+    expect(guard).not.toContain('vars.');
+    expect(guard).not.toContain('curl ');
+    expect(guard).not.toContain('psql ');
+    expect(guard).not.toContain('continue-on-error: true');
+    expect(guard).toContain('HML_SHA_APPROVAL=REJECTED_CONFIG');
+    expect(guard).toContain('HML_SHA_APPROVAL=REJECTED_INPUT');
+    expect(guard).toContain('HML_SHA_APPROVAL=REJECTED_MISMATCH');
+    expect(guard).toContain('HML_SHA_APPROVAL=PASS');
+    expect(scriptStartMarker).toBeGreaterThan(guardStart);
+    expect(scriptEndMarker).toBeGreaterThan(scriptStartMarker);
+    expect(guard).toContain("printf 'approved_sha=%s\\n' \"$REQUESTED_HML_SHA\" >> \"$GITHUB_OUTPUT\"");
+    expect(workflow).toContain('ref: ${{ steps.sha_approval.outputs.approved_sha }}');
+    expect(workflow).not.toContain('ref: ${{ inputs.expected_sha }}');
+    expect(workflow).not.toContain('EXPECTED_SHA: ${{ inputs.expected_sha }}');
+
+    const scriptStart = workflow.indexOf('\n', scriptStartMarker) + 1;
+    const script = workflow
+      .slice(scriptStart, scriptEndMarker)
+      .split('\n')
+      .map((line) => line.replace(/^ {10}/u, ''))
+      .join('\n');
+    const validate = (approved: string, requested: string) =>
+      spawnSync(process.execPath, ['--input-type=module', '-e', script], {
+        encoding: 'utf8',
+        env: {
+          PATH: process.env['PATH'],
+          APPROVED_HML_SHA: approved,
+          REQUESTED_HML_SHA: requested,
+        },
+      });
+
+    const validSha = 'a'.repeat(40);
+    const otherSha = 'b'.repeat(40);
+    const accepted = validate(validSha, validSha);
+    const malformedApproval = validate('not-a-sha', validSha);
+    const missingApproval = validate('', validSha);
+    const mismatchedInput = validate(validSha, otherSha);
+    const malformedInput = validate(validSha, 'not-a-sha');
+
+    expect(accepted.status).toBe(0);
+    expect(malformedApproval.status).not.toBe(0);
+    expect(missingApproval.status).not.toBe(0);
+    expect(mismatchedInput.status).not.toBe(0);
+    expect(malformedInput.status).not.toBe(0);
+    expect(String(mismatchedInput.stderr)).not.toContain(validSha);
+    expect(String(mismatchedInput.stderr)).not.toContain(otherSha);
   });
 
   it('scopes each credential to only the steps that consume it', () => {
@@ -140,7 +262,7 @@ describe('discovery diagnostic workflow contract', () => {
     expect(workflow).not.toContain('schedule:');
     expect(workflow).toContain('permissions:\n  contents: read');
     expect(workflow).toContain('group: daily6-discovery-diagnostic');
-    expect(workflow).toContain('ref: ${{ inputs.expected_sha }}');
+    expect(workflow).toContain('ref: ${{ steps.sha_approval.outputs.approved_sha }}');
     expect(workflow).toContain('REQUEST_MODE=DIAGNOSTIC');
     expect(workflow).toContain('COMMERCIAL_SLOT=NONE');
     expect(workflow).toContain('WORKER_MODE: oneshot');

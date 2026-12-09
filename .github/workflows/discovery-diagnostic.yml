@@ -7,6 +7,11 @@ on:
         description: Exact deployed HML SHA
         required: true
         type: string
+      confirm_stateful_diagnostic:
+        description: Explicitly authorize this bounded HML diagnostic to call discovery/enrichment providers and write diagnostic state (never Gmail or WhatsApp)
+        required: true
+        default: false
+        type: boolean
       category:
         description: Controlled discovery category
         required: true
@@ -43,7 +48,7 @@ concurrency:
 
 jobs:
   diagnostic:
-    if: ${{ github.ref == 'refs/heads/main' && github.run_attempt == 1 && github.actor == 'brunoferreirasalustiano' }}
+    if: ${{ github.ref == 'refs/heads/main' && github.run_attempt == 1 && github.actor == 'brunoferreirasalustiano' && inputs.confirm_stateful_diagnostic == true }}
     runs-on: ubuntu-latest
     environment: hml-discovery
     timeout-minutes: 30
@@ -70,6 +75,36 @@ jobs:
       SHADOW_MODE_ENABLED: 'true'
 
     steps:
+      - name: Validate HML SHA against checked-in operational pin
+        id: sha_approval
+        shell: bash
+        env:
+          APPROVED_HML_SHA: '163b6aae13d749387c6834da100b1d149b7c01b6'
+          REQUESTED_HML_SHA: ${{ inputs.expected_sha }}
+        run: |
+          set -Eeuo pipefail
+          node --input-type=module <<'APPROVED_HML_SHA_GUARD'
+          const approved = process.env['APPROVED_HML_SHA'] ?? '';
+          const requested = process.env['REQUESTED_HML_SHA'] ?? '';
+          const shaPattern = /^[0-9a-f]{40}$/u;
+
+          if (!shaPattern.test(approved)) {
+            console.error('HML_SHA_APPROVAL=REJECTED_CONFIG');
+            process.exit(1);
+          }
+          if (!shaPattern.test(requested)) {
+            console.error('HML_SHA_APPROVAL=REJECTED_INPUT');
+            process.exit(1);
+          }
+          if (requested !== approved) {
+            console.error('HML_SHA_APPROVAL=REJECTED_MISMATCH');
+            process.exit(1);
+          }
+
+          console.log('HML_SHA_APPROVAL=PASS');
+          APPROVED_HML_SHA_GUARD
+          printf 'approved_sha=%s\n' "$REQUESTED_HML_SHA" >> "$GITHUB_OUTPUT"
+
       - name: Validate trusted dispatch ref and HML targets before any credentialed call
         shell: bash
         env:
@@ -124,7 +159,7 @@ jobs:
       - name: Checkout exact deployed SHA
         uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.expected_sha }}
+          ref: ${{ steps.sha_approval.outputs.approved_sha }}
           fetch-depth: 1
 
       - name: Checkout control-plane safety guards
@@ -136,7 +171,7 @@ jobs:
       - name: Verify exact SHA and non-commercial boundary
         shell: bash
         env:
-          EXPECTED_SHA: ${{ inputs.expected_sha }}
+          EXPECTED_SHA: ${{ steps.sha_approval.outputs.approved_sha }}
         run: |
           set -Eeuo pipefail
           test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
@@ -162,7 +197,7 @@ jobs:
       - name: Verify hosted readiness and diagnostic preflight
         shell: bash
         env:
-          EXPECTED_SHA: ${{ inputs.expected_sha }}
+          EXPECTED_SHA: ${{ steps.sha_approval.outputs.approved_sha }}
           HML_COLLECTION_TOKEN: ${{ secrets.HML_COLLECTION_TOKEN }}
         run: |
           set -Eeuo pipefail

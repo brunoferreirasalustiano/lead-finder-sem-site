@@ -3,10 +3,10 @@ import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
-const workflow = await readFile(
+const workflow = (await readFile(
   new URL('../../../.github/workflows/daily6-dispatcher.yml', import.meta.url),
   'utf8',
-);
+)).replace(/\r\n/gu, '\n');
 const hmlTargetGuardPath = fileURLToPath(
   new URL('../../../scripts/assert-hml-database-target.js', import.meta.url),
 );

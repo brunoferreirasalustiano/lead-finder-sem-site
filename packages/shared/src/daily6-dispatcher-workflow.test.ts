@@ -363,7 +363,7 @@ describe('native Daily-6 scheduler authorization gate', () => {
     );
   });
 
-  it('retains the validated nonce to terminalize a dispatch that expires before slot outputs', () => {
+  it('keeps finalization closed until trusted dispatch, target, and database identity gates pass', () => {
     const envelopeStart = workflow.indexOf('- name: Validate Supabase scheduler dispatch envelope');
     const checkoutStart = workflow.indexOf('- name: Checkout default branch control plane');
     const slotStart = workflow.indexOf('- name: Resolve current Campinas slot without catch-up');
@@ -377,10 +377,18 @@ describe('native Daily-6 scheduler authorization gate', () => {
     expect(envelope).toContain('test "$GITHUB_ACTOR" = "$SUPABASE_DISPATCH_ACTOR"');
     expect(envelope).toContain('test "$GITHUB_REF" = \'refs/heads/main\'');
     expect(envelope).toContain('echo "dispatch_nonce=$INPUT_DISPATCH_NONCE" >> "$GITHUB_OUTPUT"');
-    expect(finalizer).toContain("steps.target.outcome == 'success'");
-    expect(finalizer).toContain("steps.database_identity.outcome == 'success'");
+    const requiredFinalizerGates = [
+      ['trusted dispatch envelope', "steps.dispatch.outcome == 'success'"],
+      ['HML target validation', "steps.target.outcome == 'success'"],
+      ['database identity and capabilities', "steps.database_identity.outcome == 'success'"],
+    ] as const;
+
+    for (const [gateName, gateExpression] of requiredFinalizerGates) {
+      expect(finalizer, `finalizer must remain gated on ${gateName}`).toContain(gateExpression);
+    }
     expect(finalizer).toContain('DISPATCH_NONCE: ${{ steps.dispatch.outputs.dispatch_nonce }}');
     expect(finalizer).not.toContain('steps.slot.outputs.dispatch_nonce');
+    expect(finalizer).toContain('if: always()');
     expect(finalizeStart).toBeGreaterThan(slotStart);
   });
 

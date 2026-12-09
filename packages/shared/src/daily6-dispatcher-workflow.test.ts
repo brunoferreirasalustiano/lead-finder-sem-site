@@ -3,10 +3,12 @@ import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
-const workflow = (await readFile(
-  new URL('../../../.github/workflows/daily6-dispatcher.yml', import.meta.url),
-  'utf8',
-)).replace(/\r\n/gu, '\n');
+const workflow = (
+  await readFile(
+    new URL('../../../.github/workflows/daily6-dispatcher.yml', import.meta.url),
+    'utf8',
+  )
+).replace(/\r\n/gu, '\n');
 const hmlTargetGuardPath = fileURLToPath(
   new URL('../../../scripts/assert-hml-database-target.js', import.meta.url),
 );
@@ -553,8 +555,10 @@ describe('native Daily-6 scheduler authorization gate', () => {
     expect(begin).toContain('.admitted == true');
     expect(begin).toContain('DAILY6_EXECUTION_BEGIN_FAILURE_CLASS=NETWORK_OR_TIMEOUT');
     expect(begin).toContain('DAILY6_EXECUTION_BEGIN_FAILURE_CLASS=$response_class');
-    expect(begin).toContain('elif .code == "DAILY6_EXECUTION_BEGIN_DENIED" then "ADMISSION_DENIED"');
-    expect(begin).toContain("echo 'request_attempted=true' >> \"$GITHUB_OUTPUT\"");
+    expect(begin).toContain(
+      'elif .code == "DAILY6_EXECUTION_BEGIN_DENIED" then "ADMISSION_DENIED"',
+    );
+    expect(begin).toContain('echo \'request_attempted=true\' >> "$GITHUB_OUTPUT"');
     expect(begin.indexOf("echo 'request_attempted=true'")).toBeLessThan(begin.indexOf('if ! curl'));
     expect(begin).not.toContain('error_summary="$(jq -c');
     expect(begin.match(/curl /g)).toHaveLength(1);
@@ -574,7 +578,9 @@ describe('native Daily-6 scheduler authorization gate', () => {
     expect(abort).toContain('.aborted == true');
     expect(abort).toContain('DAILY6_PRECOLLECTION_ABORT_FAILURE_CLASS=NETWORK_OR_TIMEOUT');
     expect(abort).toContain('DAILY6_PRECOLLECTION_ABORT_FAILURE_CLASS=$response_class');
-    expect(abort).toContain('elif .code == "DAILY6_PRECOLLECTION_ABORT_DENIED" then "SIDE_EFFECTS_NOT_EXCLUDED"');
+    expect(abort).toContain(
+      'elif .code == "DAILY6_PRECOLLECTION_ABORT_DENIED" then "SIDE_EFFECTS_NOT_EXCLUDED"',
+    );
     expect(abort).not.toContain('error_summary="$(jq -c');
     expect(abort.match(/curl /g)).toHaveLength(1);
     expect(abort).not.toContain('--retry');

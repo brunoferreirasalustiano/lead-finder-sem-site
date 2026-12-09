@@ -82,8 +82,9 @@ describe('discovery diagnostic workflow contract', () => {
     const operationalPin = dispatcher.match(/^[ ]{2}EXPECTED_OPERATIONAL_SHA: ([0-9a-f]{40})$/mu)?.[1];
     const approvedPin = guard.match(/APPROVED_HML_SHA: '([0-9a-f]{40})'/u)?.[1];
     const operationalPinDefinitions = [
-      ...dispatcher.matchAll(/^[ ]{2}EXPECTED_OPERATIONAL_SHA: [0-9a-f]{40}$/gmu),
+      ...dispatcher.matchAll(/^[ ]{2}EXPECTED_OPERATIONAL_SHA:/gmu),
     ];
+    const approvedPinDefinitions = [...guard.matchAll(/APPROVED_HML_SHA: '/gu)];
     const jobsStart = workflow.indexOf('\njobs:\n');
     const jobBlock = workflow.slice(jobsStart);
     const jobNames = [...jobBlock.matchAll(/^[ ]{2}([a-zA-Z0-9_-]+):$/gmu)].map((match) => match[1]);
@@ -104,6 +105,7 @@ describe('discovery diagnostic workflow contract', () => {
     expect(firstCollection).toBeGreaterThan(guardStart);
     expect(jobsStart).toBeGreaterThanOrEqual(0);
     expect(operationalPinDefinitions).toHaveLength(1);
+    expect(approvedPinDefinitions).toHaveLength(1);
     expect(jobNames).toEqual(['diagnostic']);
     expect(approvedPin).toBe(operationalPin);
     expect(guard).toContain('REQUESTED_HML_SHA: ${{ inputs.expected_sha }}');

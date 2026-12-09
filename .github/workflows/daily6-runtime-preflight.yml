@@ -7,20 +7,31 @@ permissions:
   contents: read
 
 env:
-  EXPECTED_OPERATIONAL_SHA: 5dcd58f33d47768259e95e5c289e2e1a8a72697d
+  EXPECTED_OPERATIONAL_SHA: 163b6aae13d749387c6834da100b1d149b7c01b6
 
 jobs:
   runtime-preflight:
+    if: github.ref == 'refs/heads/main'
     name: Daily-6 runtime contract read-only preflight
     runs-on: ubuntu-latest
     environment: hml-discovery
     timeout-minutes: 1
     env:
       HML_API_URL: ${{ vars.HML_API_URL }}
-      HML_DAILY6_TOKEN: ${{ secrets.HML_DAILY6_TOKEN }}
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Validate HML API target before authenticated request
+        shell: bash
+        run: node scripts/assert-hml-database-target.js --api-only
       - name: Execute exactly one authenticated read-only request
         shell: bash
+        env:
+          HML_DAILY6_TOKEN: ${{ secrets.HML_DAILY6_TOKEN }}
         run: |
           set -Eeuo pipefail
           test -n "$HML_API_URL"

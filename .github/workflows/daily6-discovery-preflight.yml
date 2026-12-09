@@ -8,17 +8,26 @@ permissions:
 
 jobs:
   discovery-preflight:
+    if: github.ref == 'refs/heads/main'
     name: Daily-6 discovery authentication read-only preflight
     runs-on: ubuntu-latest
     environment: hml-discovery
     timeout-minutes: 3
     env:
       HML_API_URL: ${{ vars.HML_API_URL }}
-      HML_COLLECTION_TOKEN: ${{ secrets.HML_COLLECTION_TOKEN }}
+      PGSSLMODE: require
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Validate HML API and database targets before authenticated calls
+        shell: bash
+        env:
+          DATABASE_URL: ${{ secrets.HML_DATABASE_URL }}
+        run: node scripts/assert-hml-database-target.js
       - name: Verify worker database capabilities without enqueue
         shell: bash
         env:
@@ -38,6 +47,8 @@ jobs:
           echo 'DISCOVERY_DATABASE_CAPABILITIES=PASS'
       - name: Execute exactly one authenticated read-only request
         shell: bash
+        env:
+          HML_COLLECTION_TOKEN: ${{ secrets.HML_COLLECTION_TOKEN }}
         run: |
           set -Eeuo pipefail
           test -n "$HML_API_URL"

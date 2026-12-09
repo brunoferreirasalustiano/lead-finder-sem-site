@@ -24,11 +24,15 @@ permissions:
   contents: read
 
 concurrency:
+  # The default single-pending policy can replace a natural slot with a diagnostic run.
   group: daily6-dispatcher
+  queue: max
   cancel-in-progress: false
 
 env:
-  EXPECTED_OPERATIONAL_SHA: 5dcd58f33d47768259e95e5c289e2e1a8a72697d
+  # Render auto-deploy is disabled, so the live artifact can lag the reviewed HML branch.
+  EXPECTED_OPERATIONAL_SHA: 163b6aae13d749387c6834da100b1d149b7c01b6
+  EXPECTED_HML_BRANCH_SHA: 00edee1bde1ba815ae32920ecf12732fe2a2b098
   HML_BRANCH: hml/render-supabase-plan-b
 
 jobs:
@@ -38,14 +42,28 @@ jobs:
     timeout-minutes: 45
     env:
       HML_API_URL: ${{ vars.HML_API_URL }}
-      HML_DAILY6_TOKEN: ${{ secrets.HML_DAILY6_TOKEN }}
-      HML_COLLECTION_TOKEN: ${{ secrets.HML_COLLECTION_TOKEN }}
-      HML_DATABASE_URL: ${{ secrets.HML_DATABASE_URL }}
-      TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}
+      PGSSLMODE: require
       SUPABASE_SCHEDULER_ENABLED: ${{ vars.DAILY6_SUPABASE_SCHEDULER_ENABLED }}
       GITHUB_SCHEDULE_ENABLED: ${{ vars.DAILY6_GITHUB_SCHEDULE_ENABLED }}
       SUPABASE_DISPATCH_ACTOR: ${{ vars.DAILY6_SUPABASE_DISPATCH_ACTOR }}
     steps:
+      - name: Validate Supabase scheduler dispatch envelope
+        id: dispatch
+        shell: bash
+        env:
+          INPUT_DISPATCH_NONCE: ${{ inputs.dispatch_nonce }}
+        run: |
+          set -Eeuo pipefail
+          test "${GITHUB_RUN_ATTEMPT:-1}" = '1'
+          test "$GITHUB_EVENT_NAME" = 'workflow_dispatch'
+          test "${SUPABASE_SCHEDULER_ENABLED:-false}" = 'true'
+          test "${GITHUB_SCHEDULE_ENABLED:-true}" != 'true'
+          test -n "$SUPABASE_DISPATCH_ACTOR"
+          test "$GITHUB_ACTOR" = "$SUPABASE_DISPATCH_ACTOR"
+          test "$GITHUB_REF" = 'refs/heads/main'
+          [[ "$INPUT_DISPATCH_NONCE" =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-5][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$ ]]
+          echo "dispatch_nonce=$INPUT_DISPATCH_NONCE" >> "$GITHUB_OUTPUT"
+
       - name: Checkout default branch control plane
         uses: actions/checkout@v4
 
@@ -133,14 +151,33 @@ jobs:
             echo "category=$category"
           } >> "$GITHUB_OUTPUT"
 
-      - name: Verify HML branch remains pinned to approved SHA
+      - name: Validate HML API and database targets before credentialed calls
+        id: target
         shell: bash
         env:
-          EXPECTED_SHA: ${{ steps.slot.outputs.sha }}
+          HML_API_URL: ${{ vars.HML_API_URL }}
+          DATABASE_URL: ${{ secrets.HML_DATABASE_URL }}
+        run: |
+          set -Eeuo pipefail
+          node scripts/assert-hml-database-target.js
+
+      - name: Verify HML branch and operational SHA lineage
+        shell: bash
+        env:
+          EXPECTED_BRANCH_SHA: ${{ env.EXPECTED_HML_BRANCH_SHA }}
+          EXPECTED_OPERATIONAL_SHA: ${{ env.EXPECTED_OPERATIONAL_SHA }}
+          GH_TOKEN: ${{ github.token }}
+          GH_PROMPT_DISABLED: '1'
         run: |
           set -Eeuo pipefail
           remote_sha="$(git ls-remote origin "refs/heads/$HML_BRANCH" | awk '{print $1}')"
-          test "$remote_sha" = "$EXPECTED_SHA"
+          [[ "$EXPECTED_BRANCH_SHA" =~ ^[0-9a-fA-F]{40}$ ]]
+          [[ "$EXPECTED_OPERATIONAL_SHA" =~ ^[0-9a-fA-F]{40}$ ]]
+          test "$remote_sha" = "$EXPECTED_BRANCH_SHA"
+          comparison_status="$(gh api \
+            "repos/$GITHUB_REPOSITORY/compare/$EXPECTED_OPERATIONAL_SHA...$EXPECTED_BRANCH_SHA" \
+            --jq '.status')"
+          [[ "$comparison_status" == "ahead" || "$comparison_status" == "identical" ]]
 
       - name: Verify Daily-6 operational authorization gate
         shell: bash
@@ -184,6 +221,7 @@ jobs:
         shell: bash
         env:
           EXPECTED_SHA: ${{ steps.slot.outputs.sha }}
+          HML_DAILY6_TOKEN: ${{ secrets.HML_DAILY6_TOKEN }}
         run: |
           set -Eeuo pipefail
           test -n "$HML_API_URL"
@@ -198,37 +236,50 @@ jobs:
             --write-out '%{http_code}' \
             --get "$HML_API_URL/internal/daily6/runtime-preflight" \
             --data-urlencode "expectedOperationalSha=$EXPECTED_SHA" \
+            --data-urlencode 'requiredExecutionContract=daily6-execution-authority-v1' \
             -H "Authorization: Bearer $HML_DAILY6_TOKEN" \
             >"$status_file"; then
             echo 'DAILY6_RUNTIME_PREFLIGHT_FAILURE_CLASS=NETWORK_OR_TIMEOUT' >&2
             exit 1
           fi
           http_status="$(<"$status_file")"
-          error_class="$(jq -r '
-            if .errorClass == "INVALID_REQUEST"
-              or .errorClass == "MISSING_CONFIG"
-              or .errorClass == "OPERATIONAL_SHA_MISMATCH"
-              or .errorClass == "DISCOVERY_AUTH_NOT_READY"
-              or .errorClass == "DISCOVERY_AUTH_EXPIRED"
-              or .errorClass == "RUNTIME_NOT_READY"
-            then .errorClass
-            else "INVALID_RESPONSE"
+          error_class="$(jq -s -r '
+            if length != 1 or (.[0] | type) != "object" then "INVALID_RESPONSE"
+            else .[0] as $response |
+              if $response.errorClass == "INVALID_REQUEST"
+                or $response.errorClass == "MISSING_CONFIG"
+                or $response.errorClass == "OPERATIONAL_SHA_MISMATCH"
+                or $response.errorClass == "DISCOVERY_AUTH_NOT_READY"
+                or $response.errorClass == "DISCOVERY_AUTH_EXPIRED"
+                or $response.errorClass == "EXECUTION_CONTRACT_NOT_READY"
+                or $response.errorClass == "RUNTIME_NOT_READY"
+              then $response.errorClass
+              else "INVALID_RESPONSE"
+              end
             end' "$response_file" 2>/dev/null || printf '%s' 'INVALID_RESPONSE')"
           if [ "$http_status" != '200' ]; then
             echo "DAILY6_RUNTIME_PREFLIGHT_HTTP_STATUS=$http_status" >&2
             echo "DAILY6_RUNTIME_PREFLIGHT_ERROR_CLASS=$error_class" >&2
             exit 1
           fi
-          jq -e \
-            '.runtimeConfigured == true
-             and .operationalShaMatch == true
-             and .daily6RuntimeReady == true
-             and (keys | sort) == ["daily6RuntimeReady", "operationalShaMatch", "runtimeConfigured"]' \
-            "$response_file" >/dev/null
+          if ! jq -s -e \
+            'length == 1
+             and (.[0] | type == "object"
+               and .runtimeConfigured == true
+               and .operationalShaMatch == true
+               and .daily6RuntimeReady == true
+               and .executionContractVersion == "daily6-execution-authority-v1"
+               and (keys | sort) == ["daily6RuntimeReady", "executionContractVersion", "operationalShaMatch", "runtimeConfigured"])' \
+            "$response_file" >/dev/null; then
+            echo 'DAILY6_RUNTIME_PREFLIGHT_FAILURE_CLASS=EXECUTION_CONTRACT_NOT_READY' >&2
+            exit 1
+          fi
           echo 'DAILY6_RUNTIME_PREFLIGHT=PASS'
 
       - name: Verify dedicated discovery authentication
         shell: bash
+        env:
+          HML_COLLECTION_TOKEN: ${{ secrets.HML_COLLECTION_TOKEN }}
         run: |
           set -Eeuo pipefail
           test -n "$HML_API_URL"
@@ -275,11 +326,10 @@ jobs:
         env:
           SLOT_DATE: ${{ steps.slot.outputs.date }}
           SLOT: ${{ steps.slot.outputs.slot }}
+          HML_DATABASE_URL: ${{ secrets.HML_DATABASE_URL }}
         run: |
           set -Eeuo pipefail
-          test -n "$HML_COLLECTION_TOKEN"
           test -n "$HML_DATABASE_URL"
-          test -n "$TAVILY_API_KEY"
           request_identity="${SLOT_DATE}|${SLOT}|campinas-sp|daily6-v1"
           [[ "$request_identity" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}\|(09|13|16)\|campinas-sp\|daily6-v1$ ]]
           existing_job_count="$(PGOPTIONS='-c default_transaction_read_only=on' psql "$HML_DATABASE_URL" -X -v ON_ERROR_STOP=1 -Atqc \
@@ -291,19 +341,29 @@ jobs:
           echo "request_identity=$request_identity" >> "$GITHUB_OUTPUT"
           echo 'CONTROL_PLANE_PASS=true'
 
-      - name: Claim one Supabase scheduler dispatch
-        if: github.event_name == 'workflow_dispatch'
+      - name: Validate bounded worker database identity before enqueue
+        id: database_identity
         shell: bash
         env:
-          REQUEST_IDENTITY: ${{ steps.discovery.outputs.request_identity }}
-          DISPATCH_NONCE: ${{ steps.slot.outputs.dispatch_nonce }}
+          DATABASE_URL: ${{ secrets.HML_DATABASE_URL }}
         run: |
           set -Eeuo pipefail
-          [[ "$DISPATCH_NONCE" =~ ^[0-9a-fA-F-]{36}$ ]]
-          claim_result="$(psql "$HML_DATABASE_URL" -X -v ON_ERROR_STOP=1 -Atqc \
-            "select lead_finder_internal.claim_daily6_scheduler_dispatch('$REQUEST_IDENTITY', '$DISPATCH_NONCE'::uuid)")"
-          test "$claim_result" = 't'
-          echo 'SUPABASE_DISPATCH_CLAIM=PASS'
+          if ! database_user="$(PGOPTIONS='-c default_transaction_read_only=on' psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -Atqc 'select current_user' 2>/dev/null)"; then
+            echo 'DISCOVERY_DATABASE_IDENTITY=FAIL' >&2
+            echo 'DISCOVERY_DATABASE_IDENTITY_FAILURE_CLASS=DATABASE_CONNECTION' >&2
+            exit 1
+          fi
+          if [ "$database_user" != 'lead_finder_discovery_runtime' ]; then
+            echo 'DISCOVERY_DATABASE_IDENTITY=FAIL' >&2
+            echo 'DISCOVERY_DATABASE_IDENTITY_FAILURE_CLASS=UNEXPECTED_RUNTIME_ROLE' >&2
+            exit 1
+          fi
+          echo 'DISCOVERY_DATABASE_IDENTITY=PASS'
+          if ! capabilities="$(PGOPTIONS='-c default_transaction_read_only=on -c statement_timeout=15000' psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -At -f database/security/check_discovery_worker_capabilities.sql 2>/dev/null)" || [ "$capabilities" != 't' ]; then
+            echo 'DISCOVERY_DATABASE_CAPABILITIES=FAIL' >&2
+            exit 1
+          fi
+          echo 'DISCOVERY_DATABASE_CAPABILITIES=PASS'
 
       - uses: actions/setup-node@v4
         with:
@@ -367,35 +427,118 @@ jobs:
           fi
           echo 'DISCOVERY_WORKER_CONFIG=PASS'
 
-      - name: Validate bounded worker database identity before enqueue
+      - name: Claim one Supabase scheduler dispatch
+        id: claim
+        if: github.event_name == 'workflow_dispatch'
         shell: bash
         env:
-          DATABASE_URL: ${{ secrets.HML_DATABASE_URL }}
+          REQUEST_IDENTITY: ${{ steps.discovery.outputs.request_identity }}
+          DISPATCH_NONCE: ${{ steps.slot.outputs.dispatch_nonce }}
+          DISCOVERY_CATEGORY: ${{ steps.slot.outputs.category }}
+          SLOT_DEADLINE_EPOCH: ${{ steps.slot.outputs.deadline_epoch }}
+          OPERATIONAL_AUTHORIZATION: ${{ vars.DAILY6_OPERATIONAL_AUTHORIZATION }}
+          OPERATIONAL_AUTH_EXPIRES_AT: ${{ vars.DAILY6_OPERATIONAL_AUTH_EXPIRES_AT }}
+          HML_DATABASE_URL: ${{ secrets.HML_DATABASE_URL }}
         run: |
           set -Eeuo pipefail
-          if ! database_user="$(PGOPTIONS='-c default_transaction_read_only=on' psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -Atqc 'select current_user' 2>/dev/null)"; then
-            echo 'DISCOVERY_DATABASE_IDENTITY=FAIL' >&2
-            echo 'DISCOVERY_DATABASE_IDENTITY_FAILURE_CLASS=DATABASE_CONNECTION' >&2
+          [[ "$DISPATCH_NONCE" =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-5][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$ ]]
+          test "$OPERATIONAL_AUTHORIZATION" = 'DAILY6_NATIVE_SEND_AUTHORIZED_V1'
+          [[ "$OPERATIONAL_AUTH_EXPIRES_AT" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]]
+          if ! expires_epoch="$(date -u -d "$OPERATIONAL_AUTH_EXPIRES_AT" +%s 2>/dev/null)"; then
+            echo 'DAILY6_OPERATIONAL_AUTH_EXPIRES_AT_INVALID' >&2
             exit 1
           fi
-          if [ "$database_user" != 'lead_finder_discovery_runtime' ]; then
-            echo 'DISCOVERY_DATABASE_IDENTITY=FAIL' >&2
-            echo 'DISCOVERY_DATABASE_IDENTITY_FAILURE_CLASS=UNEXPECTED_RUNTIME_ROLE' >&2
+          canonical_expiry="$(date -u -d "$OPERATIONAL_AUTH_EXPIRES_AT" +%Y-%m-%dT%H:%M:%SZ)"
+          test "$canonical_expiry" = "$OPERATIONAL_AUTH_EXPIRES_AT"
+          now_epoch="$(date -u +%s)"
+          test "$expires_epoch" -gt "$now_epoch"
+          [[ "$SLOT_DEADLINE_EPOCH" =~ ^[0-9]+$ ]]
+          test "$now_epoch" -le "$SLOT_DEADLINE_EPOCH"
+          case "$DISCOVERY_CATEGORY" in
+            oficinas|autoeletricas|saloes-de-beleza|barbearias|clinicas|consultorios|restaurantes|lanchonetes|empresas-de-seguranca|prestadores-de-servicos) ;;
+            *) echo 'CATEGORY_NOT_ALLOWLISTED' >&2; exit 1 ;;
+          esac
+          claim_result="$(psql "$HML_DATABASE_URL" -X -v ON_ERROR_STOP=1 \
+            -v request_identity="$REQUEST_IDENTITY" \
+            -v dispatch_nonce="$DISPATCH_NONCE" -Atq <<'SQL'
+          select lead_finder_internal.claim_daily6_scheduler_dispatch(
+            :'request_identity',
+            :'dispatch_nonce'::uuid
+          );
+          SQL
+          )"
+          test "$claim_result" = 't'
+          echo 'SUPABASE_DISPATCH_CLAIM=PASS'
+
+      - name: Begin Daily-6 execution before discovery
+        id: begin_execution
+        if: github.event_name == 'workflow_dispatch'
+        shell: bash
+        env:
+          DISPATCH_NONCE: ${{ steps.slot.outputs.dispatch_nonce }}
+          REQUEST_IDENTITY: ${{ steps.discovery.outputs.request_identity }}
+          EXPECTED_SHA: ${{ steps.slot.outputs.sha }}
+          HML_DAILY6_TOKEN: ${{ secrets.HML_DAILY6_TOKEN }}
+        run: |
+          set -Eeuo pipefail
+          test -n "$HML_API_URL"
+          test -n "$HML_DAILY6_TOKEN"
+          [[ "$DISPATCH_NONCE" =~ ^[0-9a-fA-F-]{36}$ ]]
+          [[ "$REQUEST_IDENTITY" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}\|(09|13|16)\|campinas-sp\|daily6-v1$ ]]
+          [[ "$EXPECTED_SHA" =~ ^[0-9a-fA-F]{40}$ ]]
+          payload="$(jq -cn \
+            --arg dispatchNonce "$DISPATCH_NONCE" \
+            --arg requestIdentity "$REQUEST_IDENTITY" \
+            --arg expectedOperationalSha "$EXPECTED_SHA" \
+            '{dispatchNonce: $dispatchNonce, requestIdentity: $requestIdentity, expectedOperationalSha: $expectedOperationalSha}')"
+          response_file="$(mktemp)"
+          status_file="$(mktemp)"
+          cleanup() { rm -f "$response_file" "$status_file"; }
+          trap cleanup EXIT
+          echo 'request_attempted=true' >> "$GITHUB_OUTPUT"
+          if ! curl --silent --show-error --max-time 30 \
+            --output "$response_file" \
+            --write-out '%{http_code}' \
+            -X POST "$HML_API_URL/internal/daily6/begin-execution" \
+            -H "Authorization: Bearer $HML_DAILY6_TOKEN" \
+            -H 'Content-Type: application/json' \
+            --data "$payload" \
+            >"$status_file"; then
+            echo 'DAILY6_EXECUTION_BEGIN_FAILURE_CLASS=NETWORK_OR_TIMEOUT' >&2
             exit 1
           fi
-          echo 'DISCOVERY_DATABASE_IDENTITY=PASS'
-          if ! capabilities="$(PGOPTIONS='-c default_transaction_read_only=on -c statement_timeout=15000' psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -At -f database/security/check_discovery_worker_capabilities.sql 2>/dev/null)" || [ "$capabilities" != 't' ]; then
-            echo 'DISCOVERY_DATABASE_CAPABILITIES=FAIL' >&2
+          http_status="$(<"$status_file")"
+          if [ "$http_status" != '200' ] || ! jq -s -e '
+            length == 1
+            and (.[0] | type == "object"
+              and .admitted == true
+              and (keys | sort) == ["admitted"])
+          ' "$response_file" >/dev/null 2>&1; then
+            response_class="$(jq -s -r '
+              if length != 1 or (.[0] | type) != "object" then "INVALID_JSON"
+              else .[0] as $response |
+                if $response.code == "DAILY6_EXECUTION_BEGIN_DENIED" then "ADMISSION_DENIED"
+                elif $response.code == "DAILY6_EXECUTION_ADMISSION_FAILED" then "DATABASE_OR_RUNTIME_ERROR"
+                elif $response.code == "DAILY6_DISABLED" then "FEATURE_DISABLED"
+                elif $response.code == "DAILY6_CONTRACT_INVALID" then "CONTRACT_INVALID"
+                elif $response.code == "FORBIDDEN" then "AUTHORIZATION_DENIED"
+                else "UNEXPECTED_RESPONSE"
+                end
+              end' "$response_file" 2>/dev/null || printf '%s' 'INVALID_JSON')"
+            echo "DAILY6_EXECUTION_BEGIN_HTTP_STATUS=$http_status" >&2
+            echo "DAILY6_EXECUTION_BEGIN_FAILURE_CLASS=$response_class" >&2
             exit 1
           fi
-          echo 'DISCOVERY_DATABASE_CAPABILITIES=PASS'
+          echo 'DAILY6_EXECUTION_BEGIN=PASS'
 
       - name: Enqueue one bounded Daily-6 discovery job
+        id: enqueue_collection
         shell: bash
         env:
           REQUEST_IDENTITY: ${{ steps.discovery.outputs.request_identity }}
           DISCOVERY_CATEGORY: ${{ steps.slot.outputs.category }}
           SLOT_DEADLINE_EPOCH: ${{ steps.slot.outputs.deadline_epoch }}
+          HML_COLLECTION_TOKEN: ${{ secrets.HML_COLLECTION_TOKEN }}
           OPERATIONAL_AUTHORIZATION: ${{ vars.DAILY6_OPERATIONAL_AUTHORIZATION }}
           OPERATIONAL_AUTH_EXPIRES_AT: ${{ vars.DAILY6_OPERATIONAL_AUTH_EXPIRES_AT }}
         run: |
@@ -408,6 +551,7 @@ jobs:
           test "$expires_epoch" -gt "$(date -u +%s)"
           [[ "$SLOT_DEADLINE_EPOCH" =~ ^[0-9]+$ ]]
           test "$(date -u +%s)" -le "$SLOT_DEADLINE_EPOCH"
+          test -n "$HML_COLLECTION_TOKEN"
           payload="$(jq -cn --arg category "$DISCOVERY_CATEGORY" \
             '{city: "Campinas", state: "SP", country: "Brasil", category: $category, limit: 40}')"
           response="$(curl --fail-with-body --silent --show-error --max-time 30 \
@@ -493,6 +637,7 @@ jobs:
         shell: bash
         env:
           REQUEST_IDENTITY: ${{ steps.discovery.outputs.request_identity }}
+          HML_DATABASE_URL: ${{ secrets.HML_DATABASE_URL }}
         run: |
           set -Eeuo pipefail
           collection_status="$(PGOPTIONS='-c default_transaction_read_only=on' psql "$HML_DATABASE_URL" -X -v ON_ERROR_STOP=1 -Atqc \
@@ -507,7 +652,9 @@ jobs:
           SLOT: ${{ steps.slot.outputs.slot }}
           DISCOVERY_CATEGORY: ${{ steps.slot.outputs.category }}
           EXPECTED_SHA: ${{ steps.slot.outputs.sha }}
+          DISPATCH_NONCE: ${{ steps.slot.outputs.dispatch_nonce }}
           SLOT_DEADLINE_EPOCH: ${{ steps.slot.outputs.deadline_epoch }}
+          HML_DAILY6_TOKEN: ${{ secrets.HML_DAILY6_TOKEN }}
           OPERATIONAL_AUTHORIZATION: ${{ vars.DAILY6_OPERATIONAL_AUTHORIZATION }}
           OPERATIONAL_AUTH_EXPIRES_AT: ${{ vars.DAILY6_OPERATIONAL_AUTH_EXPIRES_AT }}
         run: |
@@ -531,7 +678,8 @@ jobs:
             --arg slot "$SLOT" \
             --arg category "$DISCOVERY_CATEGORY" \
             --arg expectedOperationalSha "$EXPECTED_SHA" \
-            '{date: $date, slot: $slot, city: "Campinas", category: $category, policyVersion: "daily6-v1", expectedOperationalSha: $expectedOperationalSha}')"
+            --arg dispatchNonce "$DISPATCH_NONCE" \
+            '{date: $date, slot: $slot, city: "Campinas", category: $category, policyVersion: "daily6-v1", expectedOperationalSha: $expectedOperationalSha, dispatchNonce: $dispatchNonce}')"
           response_file="$(mktemp)"
           status_file="$(mktemp)"
           cleanup() { rm -f "$response_file" "$status_file"; }
@@ -548,29 +696,95 @@ jobs:
             exit 1
           fi
           http_status="$(<"$status_file")"
-          error_summary="$(jq -c '{code: (.code // null), errorClass: (.errorClass // null)}' "$response_file" 2>/dev/null || printf '%s' '{"code":"INVALID_JSON","errorClass":"INVALID_RESPONSE"}')"
           if [ "$http_status" != '200' ]; then
+            case "$http_status" in
+              400) error_class=REQUEST_REJECTED ;;
+              401|403) error_class=AUTH_REJECTED ;;
+              404) error_class=ROUTE_NOT_FOUND ;;
+              409) error_class=CONFLICT ;;
+              422) error_class=UNPROCESSABLE ;;
+              429) error_class=RATE_LIMITED ;;
+              5[0-9][0-9]) error_class=SERVER_ERROR ;;
+              *) error_class=NON_200_RESPONSE ;;
+            esac
             echo "DAILY6_RUN_SLOT_HTTP_STATUS=$http_status" >&2
-            echo "DAILY6_RUN_SLOT_ERROR=$error_summary" >&2
+            echo "DAILY6_RUN_SLOT_ERROR_CLASS=$error_class" >&2
             exit 1
           fi
           response="$(<"$response_file")"
-          printf '%s' "$response" | jq -e --arg date "$SLOT_DATE" --arg slot "$SLOT" \
-            '.batchId == ($date + "|" + $slot + "|campinas-sp|daily6-v1")
-             and .discoveryExecuted == true
-             and .discoveryTerminalStatus == "COMPLETED"
-             and (.batchStatus == "COMPLETED" or .batchStatus == "BLOCKED")
-             and (.sent >= 0 and .sent <= 2)
-             and (.providerCalls >= 0)' >/dev/null
-          printf '%s' "$response" | jq -r '"DAILY6_REPORT=" + ({discovered,finalistsEvaluated,autoApproved,ready,providerCalls,sent,delivered,failed,ambiguous,stopReason,rejectionReasons,batchStatus,batchTerminalReason} | tojson)'
-          echo 'daily6_native_slot=PASS'
+          expected_batch_id="${SLOT_DATE}|${SLOT}|campinas-sp|daily6-v1"
+          "$GITHUB_WORKSPACE/hml-worker/node_modules/.bin/tsx" \
+            "$GITHUB_WORKSPACE/scripts/daily6-terminal-result.ts" \
+            "$response_file" "$expected_batch_id"
+          printf '%s' "$response" | jq -r '"DAILY6_REPORT=" + ({discovered,finalistsEvaluated,autoApproved,targetReached,ready,providerCalls,sent,delivered,failed,ambiguous,replayed,stopReason,batchStatus,batchTerminalReason} | tojson)'
+          echo 'DAILY6_API_RESULT=PASS'
 
-      - name: Finalize Supabase scheduler dispatch
-        if: always() && github.event_name == 'workflow_dispatch'
+      - name: Abort only a database-proven pre-collection execution after failure
+        if: always() && github.event_name == 'workflow_dispatch' && steps.begin_execution.outputs.request_attempted == 'true' && steps.enqueue_collection.outcome != 'success' && job.status != 'success'
         shell: bash
         env:
           DISPATCH_NONCE: ${{ steps.slot.outputs.dispatch_nonce }}
+          REQUEST_IDENTITY: ${{ steps.discovery.outputs.request_identity }}
+          EXPECTED_SHA: ${{ steps.slot.outputs.sha }}
+          HML_DAILY6_TOKEN: ${{ secrets.HML_DAILY6_TOKEN }}
+        run: |
+          set -Eeuo pipefail
+          test -n "$HML_API_URL"
+          test -n "$HML_DAILY6_TOKEN"
+          [[ "$DISPATCH_NONCE" =~ ^[0-9a-fA-F-]{36}$ ]]
+          [[ "$REQUEST_IDENTITY" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}\|(09|13|16)\|campinas-sp\|daily6-v1$ ]]
+          [[ "$EXPECTED_SHA" =~ ^[0-9a-fA-F]{40}$ ]]
+          payload="$(jq -cn \
+            --arg dispatchNonce "$DISPATCH_NONCE" \
+            --arg requestIdentity "$REQUEST_IDENTITY" \
+            --arg expectedOperationalSha "$EXPECTED_SHA" \
+            '{dispatchNonce: $dispatchNonce, requestIdentity: $requestIdentity, expectedOperationalSha: $expectedOperationalSha}')"
+          response_file="$(mktemp)"
+          status_file="$(mktemp)"
+          cleanup() { rm -f "$response_file" "$status_file"; }
+          trap cleanup EXIT
+          if ! curl --silent --show-error --max-time 30 \
+            --output "$response_file" \
+            --write-out '%{http_code}' \
+            -X POST "$HML_API_URL/internal/daily6/abort-before-collection" \
+            -H "Authorization: Bearer $HML_DAILY6_TOKEN" \
+            -H 'Content-Type: application/json' \
+            --data "$payload" \
+            >"$status_file"; then
+            echo 'DAILY6_PRECOLLECTION_ABORT_FAILURE_CLASS=NETWORK_OR_TIMEOUT' >&2
+            exit 1
+          fi
+          http_status="$(<"$status_file")"
+          if [ "$http_status" != '200' ] || ! jq -s -e '
+            length == 1
+            and (.[0] | type == "object"
+              and .aborted == true
+              and (keys | sort) == ["aborted"])
+          ' "$response_file" >/dev/null 2>&1; then
+            response_class="$(jq -s -r '
+              if length != 1 or (.[0] | type) != "object" then "INVALID_JSON"
+              else .[0] as $response |
+                if $response.code == "DAILY6_PRECOLLECTION_ABORT_DENIED" then "SIDE_EFFECTS_NOT_EXCLUDED"
+                elif $response.code == "DAILY6_PRECOLLECTION_ABORT_FAILED" then "DATABASE_OR_RUNTIME_ERROR"
+                elif $response.code == "DAILY6_DISABLED" then "FEATURE_DISABLED"
+                elif $response.code == "DAILY6_CONTRACT_INVALID" then "CONTRACT_INVALID"
+                elif $response.code == "FORBIDDEN" then "AUTHORIZATION_DENIED"
+                else "UNEXPECTED_RESPONSE"
+                end
+              end' "$response_file" 2>/dev/null || printf '%s' 'INVALID_JSON')"
+            echo "DAILY6_PRECOLLECTION_ABORT_HTTP_STATUS=$http_status" >&2
+            echo "DAILY6_PRECOLLECTION_ABORT_FAILURE_CLASS=$response_class" >&2
+            exit 1
+          fi
+          echo 'DAILY6_PRECOLLECTION_ABORT=PASS'
+
+      - name: Finalize Supabase scheduler dispatch
+        if: always() && github.event_name == 'workflow_dispatch' && steps.dispatch.outcome == 'success' && steps.target.outcome == 'success' && steps.database_identity.outcome == 'success'
+        shell: bash
+        env:
+          DISPATCH_NONCE: ${{ steps.dispatch.outputs.dispatch_nonce }}
           WORKFLOW_JOB_STATUS: ${{ job.status }}
+          HML_DATABASE_URL: ${{ secrets.HML_DATABASE_URL }}
         run: |
           set -Eeuo pipefail
           [[ "$DISPATCH_NONCE" =~ ^[0-9a-fA-F-]{36}$ ]]

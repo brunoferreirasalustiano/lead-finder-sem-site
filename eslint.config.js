@@ -21,11 +21,16 @@ export default tseslint.config(
   {
     languageOptions: {
       parserOptions: {
-        projectService: { allowDefaultProject: ['*.js', '*.ts', 'scripts/*.ts'] },
+        projectService: { allowDefaultProject: ['*.js', '*.ts', 'scripts/*.js', 'scripts/*.ts'] },
         tsconfigRootDir: import.meta.dirname,
       },
     },
     rules: { '@typescript-eslint/no-misused-promises': 'off' },
+  },
+  {
+    ...tseslint.configs.disableTypeChecked,
+    files: ['scripts/assert-hml-database-target.js'],
+    languageOptions: { parserOptions: { projectService: false } },
   },
   prettier,
 );

@@ -11,6 +11,7 @@ env:
 
 jobs:
   runtime-preflight:
+    if: github.ref == 'refs/heads/main'
     name: Daily-6 runtime contract read-only preflight
     runs-on: ubuntu-latest
     environment: hml-discovery
@@ -18,6 +19,15 @@ jobs:
     env:
       HML_API_URL: ${{ vars.HML_API_URL }}
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Validate HML API target before authenticated request
+        shell: bash
+        run: node scripts/assert-hml-database-target.js --api-only
       - name: Execute exactly one authenticated read-only request
         shell: bash
         env:

@@ -4,6 +4,8 @@ import { URL } from 'node:url';
 const expectedProjectRef = 'ondvzdvlwntrnieodifi';
 const expectedApiHost = 'lead-finder-api-hml.onrender.com';
 const expectedRuntimeRole = 'lead_finder_discovery_runtime';
+const args = process.argv.slice(2);
+const apiOnly = args.length === 1 && args[0] === '--api-only';
 
 function isValidApiTarget(value) {
   if (typeof value !== 'string' || value.length === 0 || value !== value.trim()) return false;
@@ -30,7 +32,7 @@ function isValidDatabaseTarget(value) {
 
   try {
     const target = new URL(value);
-    const username = decodeURIComponent(target.username).toLowerCase();
+    const username = decodeURIComponent(target.username);
     const host = target.hostname.toLowerCase();
     const directHost = host === `db.${expectedProjectRef}.supabase.co`;
     const poolerHost = /^aws-[0-9]+-[a-z0-9-]+\.pooler\.supabase\.com$/u.test(host);
@@ -58,9 +60,14 @@ function isValidDatabaseTarget(value) {
   }
 }
 
-if (!isValidApiTarget(process.env.HML_API_URL)) {
+if (args.length > 0 && !apiOnly) {
+  process.stderr.write('HML_TARGET_MODE=REJECTED\n');
+  process.exitCode = 1;
+} else if (!isValidApiTarget(process.env.HML_API_URL)) {
   process.stderr.write('HML_API_TARGET=REJECTED\n');
   process.exitCode = 1;
+} else if (apiOnly) {
+  process.stdout.write('HML_API_TARGET=CONFIRMED\n');
 } else if (!isValidDatabaseTarget(process.env.DATABASE_URL)) {
   process.stderr.write('HML_DATABASE_TARGET=REJECTED\n');
   process.exitCode = 1;

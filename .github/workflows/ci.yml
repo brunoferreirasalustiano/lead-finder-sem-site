@@ -213,6 +213,32 @@ jobs:
         with: { node-version: 22, cache: npm }
       - run: npm ci --no-audit
       - run: npm run build
+      - name: Verify psql variables are expanded from standard input
+        shell: bash
+        env:
+          POSTGRES_SERVICE_CONTAINER_ID: ${{ job.services.postgres.id }}
+        run: |
+          set -Eeuo pipefail
+          test -n "$POSTGRES_SERVICE_CONTAINER_ID"
+          test_identity='2026-12-08|09|campinas-sp|daily6-v1'
+          test_nonce='11111111-1111-4111-8111-111111111111'
+          if docker exec "$POSTGRES_SERVICE_CONTAINER_ID" psql -U leadfinder -d leadfinder \
+            -X -v ON_ERROR_STOP=1 -v request_identity="$test_identity" \
+            -v dispatch_nonce="$test_nonce" -Atqc \
+            "select :'request_identity', :'dispatch_nonce'::uuid" >/dev/null 2>&1; then
+            echo 'PSQL_C_VARIABLE_EXPANSION=UNEXPECTED' >&2
+            exit 1
+          fi
+          expanded="$(docker exec -i "$POSTGRES_SERVICE_CONTAINER_ID" psql \
+            -U leadfinder -d leadfinder -X -v ON_ERROR_STOP=1 \
+            -v request_identity="$test_identity" -v dispatch_nonce="$test_nonce" \
+            -Atq -F $'\t' <<'SQL'
+          select :'request_identity', :'dispatch_nonce'::uuid;
+          SQL
+          )"
+          expected="$(printf '%s\t%s' "$test_identity" "$test_nonce")"
+          test "$expanded" = "$expected"
+          echo 'PSQL_STDIN_VARIABLE_EXPANSION=PASS'
       - name: Resolve exact HML migration source pinned by the dispatcher
         id: hml-migration-source
         shell: bash

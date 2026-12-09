@@ -11,11 +11,20 @@ const hmlTargetGuardPath = fileURLToPath(
   new URL('../../../scripts/assert-hml-database-target.js', import.meta.url),
 );
 
-const validateHmlTargets = (apiUrl: string, databaseUrl: string) =>
-  spawnSync(process.execPath, [hmlTargetGuardPath], {
+const validateHmlTargets = (
+  apiUrl: string,
+  databaseUrl: string | undefined,
+  args: string[] = [],
+) => {
+  const env: NodeJS.ProcessEnv = { ...process.env, HML_API_URL: apiUrl };
+  if (databaseUrl === undefined) delete env.DATABASE_URL;
+  else env.DATABASE_URL = databaseUrl;
+
+  return spawnSync(process.execPath, [hmlTargetGuardPath, ...args], {
     encoding: 'utf8',
-    env: { ...process.env, HML_API_URL: apiUrl, DATABASE_URL: databaseUrl },
+    env,
   });
+};
 
 const step = (name: string): string => {
   const start = workflow.indexOf(`      - name: ${name}`);
@@ -105,10 +114,15 @@ describe('native Daily-6 scheduler authorization gate', () => {
       'https://lead-finder-api-hml.onrender.com',
       'postgresql://lead_finder_discovery_runtime:synthetic@db.ondvzdvlwntrnieodifi.supabase.co/postgres?sslmode=require',
     );
+    const validApiOnly = validateHmlTargets('https://lead-finder-api-hml.onrender.com', undefined, [
+      '--api-only',
+    ]);
 
     expect(validDirect.status).toBe(0);
     expect(validPooler.status).toBe(0);
     expect(validDirectWithTlsMode.status).toBe(0);
+    expect(validApiOnly.status).toBe(0);
+    expect(validApiOnly.stdout.trim()).toBe('HML_API_TARGET=CONFIRMED');
 
     const invalidTargets = [
       validateHmlTargets('https://attacker.example', directDatabaseUrl),
@@ -124,6 +138,10 @@ describe('native Daily-6 scheduler authorization gate', () => {
       validateHmlTargets(
         'https://lead-finder-api-hml.onrender.com',
         'postgresql://postgres:synthetic@db.ondvzdvlwntrnieodifi.supabase.co:5432/postgres',
+      ),
+      validateHmlTargets(
+        'https://lead-finder-api-hml.onrender.com',
+        'postgresql://Lead_Finder_Discovery_Runtime:synthetic@db.ondvzdvlwntrnieodifi.supabase.co:5432/postgres',
       ),
       validateHmlTargets(
         'https://lead-finder-api-hml.onrender.com',
@@ -324,6 +342,11 @@ describe('native Daily-6 scheduler authorization gate', () => {
     const claim = step('Claim one Supabase scheduler dispatch');
     expect(claim).toContain('test "$expires_epoch" -gt "$now_epoch"');
     expect(claim).toContain('test "$now_epoch" -le "$SLOT_DEADLINE_EPOCH"');
+    expect(claim).toContain("-Atq <<'SQL'");
+    expect(claim).toContain(":'request_identity'");
+    expect(claim).toContain(":'dispatch_nonce'::uuid");
+    expect(claim).toContain(');\n          SQL');
+    expect(claim).not.toContain('-Atqc');
     expect(claim.indexOf('test "$expires_epoch" -gt "$now_epoch"')).toBeLessThan(
       claim.indexOf('claim_daily6_scheduler_dispatch'),
     );
@@ -332,6 +355,12 @@ describe('native Daily-6 scheduler authorization gate', () => {
     expect(workflow).toContain('finalize_result="$(psql');
     expect(workflow).toContain('test "$finalize_result" = \'t\'');
     expect(workflow).toContain("terminal_status='WORKFLOW_FAILED'");
+    expect(step('Validate bounded worker database identity before enqueue')).toContain(
+      'id: database_identity',
+    );
+    expect(step('Finalize Supabase scheduler dispatch')).toContain(
+      "steps.database_identity.outcome == 'success'",
+    );
   });
 
   it('retains the validated nonce to terminalize a dispatch that expires before slot outputs', () => {
@@ -348,9 +377,8 @@ describe('native Daily-6 scheduler authorization gate', () => {
     expect(envelope).toContain('test "$GITHUB_ACTOR" = "$SUPABASE_DISPATCH_ACTOR"');
     expect(envelope).toContain('test "$GITHUB_REF" = \'refs/heads/main\'');
     expect(envelope).toContain('echo "dispatch_nonce=$INPUT_DISPATCH_NONCE" >> "$GITHUB_OUTPUT"');
-    expect(finalizer).toContain(
-      "if: always() && github.event_name == 'workflow_dispatch' && steps.dispatch.outcome == 'success' && steps.target.outcome == 'success'",
-    );
+    expect(finalizer).toContain("steps.target.outcome == 'success'");
+    expect(finalizer).toContain("steps.database_identity.outcome == 'success'");
     expect(finalizer).toContain('DISPATCH_NONCE: ${{ steps.dispatch.outputs.dispatch_nonce }}');
     expect(finalizer).not.toContain('steps.slot.outputs.dispatch_nonce');
     expect(finalizeStart).toBeGreaterThan(slotStart);
@@ -473,6 +501,30 @@ describe('native Daily-6 scheduler authorization gate', () => {
 });
 
 describe('Daily-6 hosted runtime preflight workflow', () => {
+  it('validates the exact HML API origin before exposing the Daily-6 bearer', async () => {
+    const hosted = await readFile(
+      new URL('../../../.github/workflows/daily6-runtime-preflight.yml', import.meta.url),
+      'utf8',
+    );
+    const checkoutStart = hosted.indexOf('- uses: actions/checkout@v4');
+    const targetStart = hosted.indexOf(
+      '- name: Validate HML API target before authenticated request',
+    );
+    const requestStart = hosted.indexOf(
+      '- name: Execute exactly one authenticated read-only request',
+    );
+    const targetStep = hosted.slice(targetStart, requestStart);
+
+    expect(checkoutStart).toBeGreaterThanOrEqual(0);
+    expect(targetStart).toBeGreaterThan(checkoutStart);
+    expect(requestStart).toBeGreaterThan(targetStart);
+    expect(hosted).toContain("if: github.ref == 'refs/heads/main'");
+    expect(hosted).toContain('node-version: 22');
+    expect(targetStep).toContain('node scripts/assert-hml-database-target.js --api-only');
+    expect(targetStep).not.toContain('secrets.');
+    expect(targetStep).not.toContain('HML_DAILY6_TOKEN');
+  });
+
   it('is manual-only, read-only, single-request and output-sanitized', async () => {
     const hosted = await readFile(
       new URL('../../../.github/workflows/daily6-runtime-preflight.yml', import.meta.url),
@@ -503,6 +555,35 @@ describe('Daily-6 hosted runtime preflight workflow', () => {
 });
 
 describe('Daily-6 hosted discovery authentication preflight workflow', () => {
+  it('validates exact HML API and database targets before database or bearer access', async () => {
+    const hosted = await readFile(
+      new URL('../../../.github/workflows/daily6-discovery-preflight.yml', import.meta.url),
+      'utf8',
+    );
+    const checkoutStart = hosted.indexOf('- uses: actions/checkout@v4');
+    const targetStart = hosted.indexOf(
+      '- name: Validate HML API and database targets before authenticated calls',
+    );
+    const databaseStart = hosted.indexOf(
+      '- name: Verify worker database capabilities without enqueue',
+    );
+    const requestStart = hosted.indexOf(
+      '- name: Execute exactly one authenticated read-only request',
+    );
+    const targetStep = hosted.slice(targetStart, databaseStart);
+
+    expect(checkoutStart).toBeGreaterThanOrEqual(0);
+    expect(targetStart).toBeGreaterThan(checkoutStart);
+    expect(databaseStart).toBeGreaterThan(targetStart);
+    expect(requestStart).toBeGreaterThan(databaseStart);
+    expect(hosted).toContain("if: github.ref == 'refs/heads/main'");
+    expect(hosted).toContain('node-version: 22');
+    expect(targetStep).toContain('DATABASE_URL: ${{ secrets.HML_DATABASE_URL }}');
+    expect(targetStep).toContain('node scripts/assert-hml-database-target.js');
+    expect(targetStep).not.toContain('HML_COLLECTION_TOKEN');
+    expect(hosted).toContain('PGSSLMODE: require');
+  });
+
   it('checks actual worker credentials with a bounded read-only SQL query before HTTP', async () => {
     const hosted = await readFile(
       new URL('../../../.github/workflows/daily6-discovery-preflight.yml', import.meta.url),

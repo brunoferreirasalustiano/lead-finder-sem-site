@@ -38,9 +38,7 @@ describe('hosted Daily-6 preflight credential scope', () => {
       discoveryPreflightWorkflow,
       'Execute exactly one authenticated read-only request',
     );
-    expect(requestStep).toContain(
-      'HML_COLLECTION_TOKEN: ${{ secrets.HML_COLLECTION_TOKEN }}',
-    );
+    expect(requestStep).toContain('HML_COLLECTION_TOKEN: ${{ secrets.HML_COLLECTION_TOKEN }}');
     expect(requestStep).toContain('Authorization: Bearer $HML_COLLECTION_TOKEN');
   });
 
@@ -65,13 +63,9 @@ describe('native Daily-6 scheduler control plane', () => {
     expect(workflow).toContain(
       'EXPECTED_OPERATIONAL_SHA: 163b6aae13d749387c6834da100b1d149b7c01b6',
     );
-    expect(workflow).toContain(
-      'EXPECTED_HML_BRANCH_SHA: 00edee1bde1ba815ae32920ecf12732fe2a2b098',
-    );
+    expect(workflow).toContain('EXPECTED_HML_BRANCH_SHA: 00edee1bde1ba815ae32920ecf12732fe2a2b098');
     expect(workflow).toContain('test "$remote_sha" = "$EXPECTED_BRANCH_SHA"');
-    expect(workflow).toContain(
-      'compare/$EXPECTED_OPERATIONAL_SHA...$EXPECTED_BRANCH_SHA',
-    );
+    expect(workflow).toContain('compare/$EXPECTED_OPERATIONAL_SHA...$EXPECTED_BRANCH_SHA');
   });
 
   it('builds the discovery worker from the exact approved HML SHA', () => {
@@ -83,14 +77,16 @@ describe('native Daily-6 scheduler control plane', () => {
     const databaseIdentityStart = workflow.indexOf(
       '- name: Validate bounded worker database identity before enqueue',
     );
+    const freshIdentityStart = workflow.indexOf('- name: Verify fresh Daily-6 identity');
     const enqueueStart = workflow.indexOf('- name: Enqueue one bounded Daily-6 discovery job');
     const workerStart = workflow.indexOf('- name: Run one bounded discovery and enrichment worker');
     expect(checkoutStart).toBeGreaterThanOrEqual(0);
+    expect(freshIdentityStart).toBeGreaterThanOrEqual(0);
+    expect(databaseIdentityStart).toBeGreaterThan(freshIdentityStart);
+    expect(databaseIdentityStart).toBeLessThan(checkoutStart);
     expect(buildStart).toBeGreaterThan(checkoutStart);
     expect(configStart).toBeGreaterThan(buildStart);
     expect(enqueueStart).toBeGreaterThan(configStart);
-    expect(databaseIdentityStart).toBeGreaterThan(configStart);
-    expect(enqueueStart).toBeGreaterThan(databaseIdentityStart);
     expect(workerStart).toBeGreaterThan(buildStart);
     const build = workflow.slice(checkoutStart, workerStart);
     expect(build).toContain('ref: ${{ env.EXPECTED_OPERATIONAL_SHA }}');
@@ -107,7 +103,14 @@ describe('native Daily-6 scheduler control plane', () => {
       '- name: Validate bounded worker database identity before enqueue',
     );
     const enqueueStart = workflow.indexOf('- name: Enqueue one bounded Daily-6 discovery job');
-    const config = workflow.slice(configStart, databaseIdentityStart);
+    const config = getNamedStep(
+      workflow,
+      'Validate bounded discovery worker configuration before enqueue',
+    );
+    const databaseIdentity = getNamedStep(
+      workflow,
+      'Validate bounded worker database identity before enqueue',
+    );
     expect(configStart).toBeGreaterThanOrEqual(0);
     expect(enqueueStart).toBeGreaterThan(configStart);
     expect(config).toContain('parseWorkerConfig');
@@ -117,7 +120,9 @@ describe('native Daily-6 scheduler control plane', () => {
     expect(config).toContain('REQUEST_IDENTITY: ${{ steps.discovery.outputs.request_identity }}');
     expect(config).not.toContain('curl');
     expect(config).not.toContain('psql');
-    const databaseIdentity = workflow.slice(databaseIdentityStart, enqueueStart);
+    expect(databaseIdentityStart).toBeGreaterThanOrEqual(0);
+    expect(enqueueStart).toBeGreaterThan(databaseIdentityStart);
+    expect(enqueueStart).toBeGreaterThan(configStart);
     expect(databaseIdentity).toContain('default_transaction_read_only=on');
     expect(databaseIdentity).toContain('select current_user');
     expect(databaseIdentity).toContain('lead_finder_discovery_runtime');
@@ -177,9 +182,7 @@ describe('native Daily-6 scheduler control plane', () => {
     expect(workflow).toContain("'09:07') slot='09'; deadline_local='13:00:00'");
     expect(workflow).toContain("'13:07') slot='13'; deadline_local='15:00:00'");
     expect(workflow).toContain("'16:07') slot='16'; deadline_local='20:00:00'");
-    expect(workflow).toContain(
-      'date="$(TZ=America/Sao_Paulo date -d "@$scheduled_epoch" +%F)"',
-    );
+    expect(workflow).toContain('date="$(TZ=America/Sao_Paulo date -d "@$scheduled_epoch" +%F)"');
     expect(workflow).not.toContain('date="$today"');
     expect(workflow).toContain('test "$now_epoch" -le "$deadline_epoch"');
     expect(workflow).toContain('group: daily6-dispatcher');
@@ -196,13 +199,9 @@ describe('native Daily-6 scheduler control plane', () => {
     expect(workflow).toContain('Campinas');
     const runSlotStart = workflow.indexOf('- name: Run one authenticated native Daily-6 slot');
     const runSlot = workflow.slice(runSlotStart);
-    const resultValidator = runSlot.indexOf(
-      'scripts/daily6-terminal-result.ts',
-    );
+    const resultValidator = runSlot.indexOf('scripts/daily6-terminal-result.ts');
     expect(resultValidator).toBeGreaterThanOrEqual(0);
-    expect(resultValidator).toBeLessThan(
-      runSlot.indexOf("echo 'DAILY6_API_RESULT=PASS'"),
-    );
+    expect(resultValidator).toBeLessThan(runSlot.indexOf("echo 'DAILY6_API_RESULT=PASS'"));
     expect(runSlot).not.toContain('or .batchStatus == "BLOCKED"');
     expect(workflow).toContain('HML_COLLECTION_TOKEN');
     expect(workflow).toContain('HML_DATABASE_URL');

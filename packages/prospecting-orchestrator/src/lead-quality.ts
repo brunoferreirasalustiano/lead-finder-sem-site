@@ -23,6 +23,10 @@ export interface LeadQualificationEvidence {
   noSuppressionOrBounce: boolean;
 }
 
+export const businessActivityStatuses = ['ACTIVE_CONFIRMED', 'INACTIVE', 'UNKNOWN'] as const;
+
+export type BusinessActivityStatus = (typeof businessActivityStatuses)[number];
+
 export const leadBlockingReasons = [
   'INACTIVE_OR_UNCERTAIN_ACTIVITY',
   'OFFICIAL_DOMAIN_FOUND',
@@ -30,6 +34,7 @@ export const leadBlockingReasons = [
   'PREVIOUS_CONTACT_FOUND',
   'DUPLICATE_FOUND',
   'BOUNCE_FOUND',
+  'SUPPRESSION_OR_BOUNCE_FOUND',
   'OPT_OUT_FOUND',
   'DO_NOT_CONTACT',
   'NAO_CONTATAR',
@@ -56,8 +61,10 @@ export interface LeadQualityScore {
 
 export interface LeadQualificationInput {
   evidence: LeadQualificationEvidence;
-  /** Explicit safety-gate failures. Unknown runtime values fail closed as AMBIGUOUS_RESULT. */
-  blockingReasons?: readonly LeadBlockingReason[];
+  /** Independent current business-activity decision; score signals cannot substitute for it. */
+  businessActivityStatus: BusinessActivityStatus;
+  /** Explicit results from independent safety gates; pass [] only after those gates pass. */
+  blockingReasons: readonly LeadBlockingReason[];
   /** Optional deterministic technical email gate. It never contributes additional score points. */
   technicalEmail?: unknown;
 }
@@ -180,13 +187,13 @@ const technicalEmailBlockingReasons = (result: TechnicalEmailQualificationResult
   return ['BLOCKED'];
 };
 
-function normalizeBlockingReasons(reasons: readonly LeadBlockingReason[] | undefined): {
+function normalizeBlockingReasons(reasons: unknown): {
   reasons: LeadBlockingReason[];
   invalidInput: boolean;
 } {
   const requested = Array.isArray(reasons) ? reasons : [];
   const selected = new Set<LeadBlockingReason>();
-  let invalidInput = reasons !== undefined && !Array.isArray(reasons);
+  let invalidInput = !Array.isArray(reasons);
 
   for (const reason of requested) {
     if (isLeadBlockingReason(reason)) selected.add(reason);
@@ -198,6 +205,28 @@ function normalizeBlockingReasons(reasons: readonly LeadBlockingReason[] | undef
     reasons: leadBlockingReasons.filter((reason) => selected.has(reason)),
     invalidInput,
   };
+}
+
+function businessActivityBlockingResult(status: unknown): {
+  reasons: LeadBlockingReason[];
+  invalidInput: boolean;
+} {
+  if (status === 'ACTIVE_CONFIRMED') return { reasons: [], invalidInput: false };
+  if (status === 'INACTIVE' || status === 'UNKNOWN') {
+    return { reasons: ['INACTIVE_OR_UNCERTAIN_ACTIVITY'], invalidInput: false };
+  }
+  return { reasons: ['AMBIGUOUS_RESULT'], invalidInput: true };
+}
+
+function evidenceBlockingReasons(evidence: LeadQualificationEvidence): LeadBlockingReason[] {
+  const reasons: LeadBlockingReason[] = [];
+  // Prior contact and suppression/bounce are hard safety gates. The other
+  // booleans are quality signals and must affect the score, not bypass its
+  // configured threshold. Inactivity must be reported by the independent
+  // caller gate as INACTIVE_OR_UNCERTAIN_ACTIVITY.
+  if (!evidence.noPreviousContact) reasons.push('PREVIOUS_CONTACT_FOUND');
+  if (!evidence.noSuppressionOrBounce) reasons.push('SUPPRESSION_OR_BOUNCE_FOUND');
+  return reasons;
 }
 
 export function calculateLeadQualityScore(evidence: LeadQualificationEvidence): LeadQualityScore {
@@ -214,6 +243,7 @@ export function calculateLeadQualityScore(evidence: LeadQualificationEvidence): 
 
 export function evaluateLeadQualification(input: LeadQualificationInput): LeadQualificationResult {
   const evidenceIsValid = hasValidEvidence(input.evidence);
+  const businessActivity = businessActivityBlockingResult(input.businessActivityStatus);
   const score = evidenceIsValid
     ? calculateLeadQualityScore(input.evidence)
     : {
@@ -230,16 +260,17 @@ export function evaluateLeadQualification(input: LeadQualificationInput): LeadQu
   const technicalEmail = input.technicalEmail === undefined
     ? undefined
     : normalizedTechnicalEmail ?? fallbackTechnicalEmailResult();
-  const requestedBlockingReasons: LeadBlockingReason[] = [];
-  const blockingReasonsInputInvalid = input.blockingReasons !== undefined && !Array.isArray(input.blockingReasons);
+  const requestedBlockingReasons: LeadBlockingReason[] = [...businessActivity.reasons];
   if (Array.isArray(input.blockingReasons)) {
     requestedBlockingReasons.push(...(input.blockingReasons as readonly LeadBlockingReason[]));
   }
+  if (evidenceIsValid) requestedBlockingReasons.push(...evidenceBlockingReasons(input.evidence));
   if (input.technicalEmail !== undefined) {
     requestedBlockingReasons.push(...technicalEmailBlockingReasons(technicalEmail ?? fallbackTechnicalEmailResult()));
   }
   const normalized = normalizeBlockingReasons(requestedBlockingReasons);
-  if (blockingReasonsInputInvalid) normalized.invalidInput = true;
+  if (businessActivity.invalidInput) normalized.invalidInput = true;
+  if (!Array.isArray(input.blockingReasons)) normalized.invalidInput = true;
   if (input.technicalEmail !== undefined && normalizedTechnicalEmail === null) normalized.invalidInput = true;
   if (normalized.invalidInput && !normalized.reasons.includes('AMBIGUOUS_RESULT')) normalized.reasons.push('AMBIGUOUS_RESULT');
   const blockingReasons = [...normalized.reasons];

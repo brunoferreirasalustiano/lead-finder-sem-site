@@ -22,7 +22,7 @@ O total é limitado ao intervalo `[0, 100]` e o limiar desta etapa é `80`.
 
 ## Gates obrigatórios e decisão
 
-Score e elegibilidade são decisões diferentes. As evidências alimentam o score; `blockingReasons` representa os gates de segurança que foram reprovados ou ficaram ambíguos. A ausência de bloqueios significa que os gates fornecidos para a avaliação passaram.
+Score e elegibilidade são decisões diferentes. As evidências alimentam o score; `blockingReasons` representa os gates de segurança que foram reprovados ou ficaram ambíguos. A ausência de bloqueios significa que os gates fornecidos para a avaliação passaram. Além disso, todo input precisa fornecer `businessActivityStatus` independente: somente `ACTIVE_CONFIRMED` permite passar o gate; `INACTIVE`/`UNKNOWN` produzem `INACTIVE_OR_UNCERTAIN_ACTIVITY` e ausência/formato inválido falha fechado como `AMBIGUOUS_RESULT`. O booleano `apparentActivity` continua sendo apenas um sinal de score, não prova de atividade comercial.
 
 Um lead só é elegível quando o score é pelo menos `80`, não há `blockingReasons`, a evidência tem formato válido e não há ambiguidade ou insuficiência total de evidência. Qualquer razão de bloqueio, incluindo contato anterior, duplicidade, bounce, opt-out, `DO_NOT_CONTACT`, `NAO_CONTATAR`, bloqueio, reclamação ou falha de auditoria, torna `eligible` falso mesmo com score alto. Resultado ambíguo e entrada inválida falham fechado como `AMBIGUOUS_RESULT`.
 

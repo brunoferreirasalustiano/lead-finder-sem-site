@@ -146,7 +146,7 @@ describe('technical email qualification', () => {
 
 describe('technical email integration with LQI', () => {
   it('keeps a valid technical result compatible without adding score points', () => {
-    const result = evaluateLeadQualification({ evidence: completeEvidence, blockingReasons: [], technicalEmail: classifyTechnicalEmail(validInput) });
+    const result = evaluateLeadQualification({ evidence: completeEvidence, businessActivityStatus: 'ACTIVE_CONFIRMED', blockingReasons: [], technicalEmail: classifyTechnicalEmail(validInput) });
     expect(result.eligible).toBe(true);
     expect(result.score.total).toBe(100);
     expect(result.rejectionReasons).toEqual([]);
@@ -154,7 +154,7 @@ describe('technical email integration with LQI', () => {
 
   it('rebuilds a safe allowlisted technical result instead of preserving extra properties', () => {
     const technicalEmail = { ...classifyTechnicalEmail(validInput), email: 'person@example.com', providerPayload: { raw: true } };
-    const result = evaluateLeadQualification({ evidence: completeEvidence, blockingReasons: [], technicalEmail });
+    const result = evaluateLeadQualification({ evidence: completeEvidence, businessActivityStatus: 'ACTIVE_CONFIRMED', blockingReasons: [], technicalEmail });
     expect(result.eligible).toBe(true);
     expect(result.technicalEmail).not.toHaveProperty('email');
     expect(result.technicalEmail).not.toHaveProperty('providerPayload');
@@ -164,11 +164,13 @@ describe('technical email integration with LQI', () => {
   it('maps INVALID and UNCERTAIN to existing fail-closed gates', () => {
     const invalid = evaluateLeadQualification({
       evidence: completeEvidence,
+      businessActivityStatus: 'ACTIVE_CONFIRMED',
       blockingReasons: [],
       technicalEmail: classifyTechnicalEmail({ ...validInput, domainResolution: { domainExists: 'NO', mx: 'UNKNOWN' } }),
     });
     const uncertain = evaluateLeadQualification({
       evidence: completeEvidence,
+      businessActivityStatus: 'ACTIVE_CONFIRMED',
       blockingReasons: [],
       technicalEmail: classifyTechnicalEmail({ ...validInput, publicBusinessProvenance: 'UNKNOWN' }),
     });
@@ -181,6 +183,7 @@ describe('technical email integration with LQI', () => {
   it('maps hard bounce to BOUNCE_FOUND even when score is 100', () => {
     const result = evaluateLeadQualification({
       evidence: completeEvidence,
+      businessActivityStatus: 'ACTIVE_CONFIRMED',
       blockingReasons: [],
       technicalEmail: classifyTechnicalEmail({ ...validInput, suppression: { ...suppression, hardBounce: true } }),
     });
@@ -194,7 +197,7 @@ describe('technical email integration with LQI', () => {
       ...classifyTechnicalEmail({ ...validInput, domainResolution: { domainExists: 'NO', mx: 'UNKNOWN' } }),
       blockedBy: ['HARD_BOUNCE'],
     };
-    const result = evaluateLeadQualification({ evidence: completeEvidence, blockingReasons: [], technicalEmail: malformed });
+    const result = evaluateLeadQualification({ evidence: completeEvidence, businessActivityStatus: 'ACTIVE_CONFIRMED', blockingReasons: [], technicalEmail: malformed });
     expect(result.eligible).toBe(false);
     expect(result.blockingReasons).toContain('AMBIGUOUS_RESULT');
     expect(result.technicalEmail?.state).toBe('UNCERTAIN');
@@ -205,13 +208,13 @@ describe('technical email integration with LQI', () => {
       ...classifyTechnicalEmail({ ...validInput, publicBusinessProvenance: 'UNKNOWN' }),
       domain: 'bad_domain.example',
     };
-    const result = evaluateLeadQualification({ evidence: completeEvidence, blockingReasons: [], technicalEmail: malformed });
+    const result = evaluateLeadQualification({ evidence: completeEvidence, businessActivityStatus: 'ACTIVE_CONFIRMED', blockingReasons: [], technicalEmail: malformed });
     expect(result.eligible).toBe(false);
     expect(result.blockingReasons).toContain('AMBIGUOUS_RESULT');
   });
 
   it('fails closed for a malformed technical result supplied at runtime', () => {
-    const result = evaluateLeadQualification({ evidence: completeEvidence, blockingReasons: [], technicalEmail: { state: 'VALID' } });
+    const result = evaluateLeadQualification({ evidence: completeEvidence, businessActivityStatus: 'ACTIVE_CONFIRMED', blockingReasons: [], technicalEmail: { state: 'VALID' } });
     expect(result.eligible).toBe(false);
     expect(result.blockingReasons).toContain('AMBIGUOUS_RESULT');
     expect(result.technicalEmail?.state).toBe('UNCERTAIN');

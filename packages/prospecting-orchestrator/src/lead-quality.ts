@@ -23,6 +23,10 @@ export interface LeadQualificationEvidence {
   noSuppressionOrBounce: boolean;
 }
 
+export const businessActivityStatuses = ['ACTIVE_CONFIRMED', 'INACTIVE', 'UNKNOWN'] as const;
+
+export type BusinessActivityStatus = (typeof businessActivityStatuses)[number];
+
 export const leadBlockingReasons = [
   'INACTIVE_OR_UNCERTAIN_ACTIVITY',
   'OFFICIAL_DOMAIN_FOUND',
@@ -57,6 +61,8 @@ export interface LeadQualityScore {
 
 export interface LeadQualificationInput {
   evidence: LeadQualificationEvidence;
+  /** Independent current business-activity decision; score signals cannot substitute for it. */
+  businessActivityStatus: BusinessActivityStatus;
   /** Explicit results from independent safety gates; pass [] only after those gates pass. */
   blockingReasons: readonly LeadBlockingReason[];
   /** Optional deterministic technical email gate. It never contributes additional score points. */
@@ -201,6 +207,17 @@ function normalizeBlockingReasons(reasons: unknown): {
   };
 }
 
+function businessActivityBlockingResult(status: unknown): {
+  reasons: LeadBlockingReason[];
+  invalidInput: boolean;
+} {
+  if (status === 'ACTIVE_CONFIRMED') return { reasons: [], invalidInput: false };
+  if (status === 'INACTIVE' || status === 'UNKNOWN') {
+    return { reasons: ['INACTIVE_OR_UNCERTAIN_ACTIVITY'], invalidInput: false };
+  }
+  return { reasons: ['AMBIGUOUS_RESULT'], invalidInput: true };
+}
+
 function evidenceBlockingReasons(evidence: LeadQualificationEvidence): LeadBlockingReason[] {
   const reasons: LeadBlockingReason[] = [];
   // Prior contact and suppression/bounce are hard safety gates. The other
@@ -226,6 +243,7 @@ export function calculateLeadQualityScore(evidence: LeadQualificationEvidence): 
 
 export function evaluateLeadQualification(input: LeadQualificationInput): LeadQualificationResult {
   const evidenceIsValid = hasValidEvidence(input.evidence);
+  const businessActivity = businessActivityBlockingResult(input.businessActivityStatus);
   const score = evidenceIsValid
     ? calculateLeadQualityScore(input.evidence)
     : {
@@ -242,7 +260,7 @@ export function evaluateLeadQualification(input: LeadQualificationInput): LeadQu
   const technicalEmail = input.technicalEmail === undefined
     ? undefined
     : normalizedTechnicalEmail ?? fallbackTechnicalEmailResult();
-  const requestedBlockingReasons: LeadBlockingReason[] = [];
+  const requestedBlockingReasons: LeadBlockingReason[] = [...businessActivity.reasons];
   if (Array.isArray(input.blockingReasons)) {
     requestedBlockingReasons.push(...(input.blockingReasons as readonly LeadBlockingReason[]));
   }
@@ -251,6 +269,7 @@ export function evaluateLeadQualification(input: LeadQualificationInput): LeadQu
     requestedBlockingReasons.push(...technicalEmailBlockingReasons(technicalEmail ?? fallbackTechnicalEmailResult()));
   }
   const normalized = normalizeBlockingReasons(requestedBlockingReasons);
+  if (businessActivity.invalidInput) normalized.invalidInput = true;
   if (!Array.isArray(input.blockingReasons)) normalized.invalidInput = true;
   if (input.technicalEmail !== undefined && normalizedTechnicalEmail === null) normalized.invalidInput = true;
   if (normalized.invalidInput && !normalized.reasons.includes('AMBIGUOUS_RESULT')) normalized.reasons.push('AMBIGUOUS_RESULT');
